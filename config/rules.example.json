@@ -1,0 +1,21 @@
+{
+  "dryRun": true,
+  "globalCooldownMs": 20000,
+  "messageDedupeMs": 120000,
+  "allowMultipleMatchesPerChunk": false,
+  "transcriptHistorySize": 3,
+  "defaultRuleCooldownMs": 90000,
+  "rules": [
+    {
+      "id": "pedir-like",
+      "triggers": ["like", "like na live"],
+      "message": "Galera, deixa o like na live para fortalecer!"
+    },
+    {
+      "id": "promo-plataforma",
+      "triggers": ["plataforma", "curso", "comunidade"],
+      "message": "Conheca a plataforma: https://seulink.com",
+      "cooldownMs": 180000
+    }
+  ]
+}

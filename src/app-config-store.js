@@ -1,0 +1,307 @@
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import path from "node:path";
+
+import { getDefaultAudioInputFormat } from "./audio-input.js";
+
+const DEFAULT_RULES_CONFIG = {
+  dryRun: true,
+  globalCooldownMs: 20000,
+  messageDedupeMs: 120000,
+  allowMultipleMatchesPerChunk: false,
+  transcriptHistorySize: 3,
+  defaultRuleCooldownMs: 90000,
+  rules: [],
+};
+
+const EDITABLE_ENV_KEYS = {
+  TRANSCRIPT_SOURCE: "transcriptSource",
+  DRY_RUN: "dryRun",
+  VERBOSE: "verbose",
+  YOUTUBE_CLIENT_SECRET_PATH: "youtubeClientSecretPath",
+  YOUTUBE_TOKEN_PATH: "youtubeTokenPath",
+  YOUTUBE_OAUTH_PORT: "youtubeOauthPort",
+  GLOBAL_COOLDOWN_MS: "globalCooldownMs",
+  MESSAGE_DEDUPE_MS: "messageDedupeMs",
+  ALLOW_MULTIPLE_MATCHES: "allowMultipleMatches",
+  TRANSCRIPT_HISTORY_SIZE: "transcriptHistorySize",
+  AUDIO_INPUT_FORMAT: "audioInputFormat",
+  AUDIO_DEVICE_NAME: "audioDeviceName",
+  AUDIO_SEGMENT_SECONDS: "audioSegmentSeconds",
+  AUDIO_POLL_INTERVAL_MS: "audioPollIntervalMs",
+  AUDIO_MIN_CHUNK_AGE_MS: "audioMinChunkAgeMs",
+  AUDIO_SKIP_SILENCE: "audioSkipSilence",
+  AUDIO_SILENCE_RMS_THRESHOLD: "audioSilenceRmsThreshold",
+  AUDIO_SILENCE_PEAK_THRESHOLD: "audioSilencePeakThreshold",
+  WHISPER_CLI_PATH: "whisperCliPath",
+  WHISPER_MODEL_PATH: "whisperModelPath",
+  WHISPER_THREADS: "whisperThreads",
+  WHISPER_LANGUAGE: "whisperLanguage",
+  WHISPER_USE_GPU: "whisperUseGpu",
+  WHISPER_PROMPT: "whisperPrompt",
+};
+
+function parseEnvFile(content) {
+  const map = {};
+  const lines = content.split(/\r?\n/);
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) {
+      continue;
+    }
+
+    const separatorIndex = trimmed.indexOf("=");
+    if (separatorIndex === -1) {
+      continue;
+    }
+
+    const key = trimmed.slice(0, separatorIndex).trim();
+    const value = trimmed.slice(separatorIndex + 1).trim();
+    map[key] = value;
+  }
+
+  return map;
+}
+
+function toBoolean(value, fallback = false) {
+  if (typeof value === "boolean") {
+    return value;
+  }
+
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (["1", "true", "yes", "y", "on"].includes(normalized)) {
+      return true;
+    }
+    if (["0", "false", "no", "n", "off"].includes(normalized)) {
+      return false;
+    }
+  }
+
+  return fallback;
+}
+
+function toInteger(value, fallback) {
+  const parsed = Number.parseInt(String(value ?? ""), 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function stringifyEnvValue(value) {
+  if (typeof value === "boolean") {
+    return value ? "true" : "false";
+  }
+
+  if (value === null || value === undefined) {
+    return "";
+  }
+
+  return String(value);
+}
+
+function buildEditableSettings(envMap, rawConfig) {
+  return {
+    transcriptSource: envMap.TRANSCRIPT_SOURCE ?? rawConfig.source ?? "ffmpeg-whispercpp",
+    dryRun: toBoolean(envMap.DRY_RUN, rawConfig.dryRun ?? true),
+    verbose: toBoolean(envMap.VERBOSE, false),
+    youtubeClientSecretPath:
+      envMap.YOUTUBE_CLIENT_SECRET_PATH ?? "credentials/google-oauth-client.json",
+    youtubeTokenPath:
+      envMap.YOUTUBE_TOKEN_PATH ?? "credentials/google-token.json",
+    youtubeOauthPort: toInteger(envMap.YOUTUBE_OAUTH_PORT, 8787),
+    globalCooldownMs: toInteger(
+      envMap.GLOBAL_COOLDOWN_MS,
+      rawConfig.globalCooldownMs ?? 20000,
+    ),
+    messageDedupeMs: toInteger(
+      envMap.MESSAGE_DEDUPE_MS,
+      rawConfig.messageDedupeMs ?? 120000,
+    ),
+    allowMultipleMatches: toBoolean(
+      envMap.ALLOW_MULTIPLE_MATCHES,
+      rawConfig.allowMultipleMatchesPerChunk ?? false,
+    ),
+    transcriptHistorySize: toInteger(
+      envMap.TRANSCRIPT_HISTORY_SIZE,
+      rawConfig.transcriptHistorySize ?? 3,
+    ),
+    audioInputFormat:
+      envMap.AUDIO_INPUT_FORMAT ?? getDefaultAudioInputFormat(process.platform),
+    audioDeviceName: envMap.AUDIO_DEVICE_NAME ?? "",
+    audioSegmentSeconds: toInteger(envMap.AUDIO_SEGMENT_SECONDS, 6),
+    audioPollIntervalMs: toInteger(envMap.AUDIO_POLL_INTERVAL_MS, 1200),
+    audioMinChunkAgeMs: toInteger(envMap.AUDIO_MIN_CHUNK_AGE_MS, 1500),
+    audioSkipSilence: toBoolean(envMap.AUDIO_SKIP_SILENCE, true),
+    audioSilenceRmsThreshold: Number.parseFloat(
+      envMap.AUDIO_SILENCE_RMS_THRESHOLD ?? "0.0035",
+    ),
+    audioSilencePeakThreshold: Number.parseFloat(
+      envMap.AUDIO_SILENCE_PEAK_THRESHOLD ?? "0.02",
+    ),
+    whisperCliPath: envMap.WHISPER_CLI_PATH ?? "whisper-cli",
+    whisperModelPath: envMap.WHISPER_MODEL_PATH ?? "models/ggml-base.bin",
+    whisperThreads: toInteger(envMap.WHISPER_THREADS, 8),
+    whisperLanguage: envMap.WHISPER_LANGUAGE ?? "pt",
+    whisperUseGpu: toBoolean(envMap.WHISPER_USE_GPU, false),
+    whisperPrompt: envMap.WHISPER_PROMPT ?? "",
+  };
+}
+
+function buildEnvValues(settings) {
+  return {
+    TRANSCRIPT_SOURCE: settings.transcriptSource,
+    DRY_RUN: settings.dryRun,
+    VERBOSE: settings.verbose,
+    YOUTUBE_CLIENT_SECRET_PATH: settings.youtubeClientSecretPath,
+    YOUTUBE_TOKEN_PATH: settings.youtubeTokenPath,
+    YOUTUBE_OAUTH_PORT: settings.youtubeOauthPort,
+    GLOBAL_COOLDOWN_MS: settings.globalCooldownMs,
+    MESSAGE_DEDUPE_MS: settings.messageDedupeMs,
+    ALLOW_MULTIPLE_MATCHES: settings.allowMultipleMatches,
+    TRANSCRIPT_HISTORY_SIZE: settings.transcriptHistorySize,
+    AUDIO_INPUT_FORMAT: settings.audioInputFormat,
+    AUDIO_DEVICE_NAME: settings.audioDeviceName,
+    AUDIO_SEGMENT_SECONDS: settings.audioSegmentSeconds,
+    AUDIO_POLL_INTERVAL_MS: settings.audioPollIntervalMs,
+    AUDIO_MIN_CHUNK_AGE_MS: settings.audioMinChunkAgeMs,
+    AUDIO_SKIP_SILENCE: settings.audioSkipSilence,
+    AUDIO_SILENCE_RMS_THRESHOLD: settings.audioSilenceRmsThreshold,
+    AUDIO_SILENCE_PEAK_THRESHOLD: settings.audioSilencePeakThreshold,
+    WHISPER_CLI_PATH: settings.whisperCliPath,
+    WHISPER_MODEL_PATH: settings.whisperModelPath,
+    WHISPER_THREADS: settings.whisperThreads,
+    WHISPER_LANGUAGE: settings.whisperLanguage,
+    WHISPER_USE_GPU: settings.whisperUseGpu,
+    WHISPER_PROMPT: settings.whisperPrompt,
+  };
+}
+
+async function readEnvMap(envPath) {
+  if (!fs.existsSync(envPath)) {
+    return {};
+  }
+
+  const content = await fsp.readFile(envPath, "utf8");
+  return parseEnvFile(content);
+}
+
+async function writeEnvMap(envPath, updates) {
+  const content = fs.existsSync(envPath)
+    ? await fsp.readFile(envPath, "utf8")
+    : "";
+
+  const lines = content ? content.split(/\r?\n/) : [];
+  const touchedKeys = new Set();
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const rawLine = lines[index];
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) {
+      continue;
+    }
+
+    const separatorIndex = rawLine.indexOf("=");
+    if (separatorIndex === -1) {
+      continue;
+    }
+
+    const key = rawLine.slice(0, separatorIndex).trim();
+    if (!(key in updates)) {
+      continue;
+    }
+
+    lines[index] = `${key}=${stringifyEnvValue(updates[key])}`;
+    touchedKeys.add(key);
+  }
+
+  for (const [key, value] of Object.entries(updates)) {
+    if (!touchedKeys.has(key)) {
+      lines.push(`${key}=${stringifyEnvValue(value)}`);
+    }
+  }
+
+  const normalized = lines.filter((line, index) => {
+    if (index === lines.length - 1) {
+      return true;
+    }
+
+    return !(line === "" && lines[index + 1] === "");
+  });
+
+  await fsp.writeFile(envPath, `${normalized.join("\n").trimEnd()}\n`);
+}
+
+function normalizeRule(rule, index) {
+  const triggers = Array.isArray(rule.triggers)
+    ? rule.triggers
+    : String(rule.triggers ?? "")
+        .split(/[\n,]+/)
+        .map((item) => item.trim())
+        .filter(Boolean);
+
+  return {
+    id: String(rule.id ?? `rule-${index + 1}`).trim(),
+    enabled: rule.enabled !== false,
+    triggers,
+    message: String(rule.message ?? "").trim(),
+    cooldownMs:
+      rule.cooldownMs === "" || rule.cooldownMs === undefined
+        ? undefined
+        : toInteger(rule.cooldownMs, undefined),
+  };
+}
+
+export async function readEditableConfig(baseDir = process.cwd()) {
+  const envPath = path.join(baseDir, ".env");
+  const rulesPath = path.join(baseDir, "config", "rules.json");
+  const envMap = await readEnvMap(envPath);
+
+  const rawConfig = fs.existsSync(rulesPath)
+    ? JSON.parse(await fsp.readFile(rulesPath, "utf8"))
+    : DEFAULT_RULES_CONFIG;
+
+  return {
+    envPath,
+    rulesPath,
+    settings: buildEditableSettings(envMap, rawConfig),
+    rules: Array.isArray(rawConfig.rules) ? rawConfig.rules : [],
+  };
+}
+
+export async function writeEditableConfig(
+  payload,
+  baseDir = process.cwd(),
+) {
+  const envPath = path.join(baseDir, ".env");
+  const rulesPath = path.join(baseDir, "config", "rules.json");
+
+  const current = await readEditableConfig(baseDir);
+  const settings = {
+    ...current.settings,
+    ...(payload.settings ?? {}),
+  };
+  const rules = Array.isArray(payload.rules)
+    ? payload.rules.map(normalizeRule)
+    : current.rules;
+
+  await writeEnvMap(envPath, buildEnvValues(settings));
+
+  const existingRaw = fs.existsSync(rulesPath)
+    ? JSON.parse(await fsp.readFile(rulesPath, "utf8"))
+    : { ...DEFAULT_RULES_CONFIG };
+
+  existingRaw.source = settings.transcriptSource;
+  existingRaw.dryRun = settings.dryRun;
+  existingRaw.globalCooldownMs = settings.globalCooldownMs;
+  existingRaw.messageDedupeMs = settings.messageDedupeMs;
+  existingRaw.allowMultipleMatchesPerChunk = settings.allowMultipleMatches;
+  existingRaw.transcriptHistorySize = settings.transcriptHistorySize;
+  existingRaw.rules = rules;
+
+  await fsp.writeFile(rulesPath, `${JSON.stringify(existingRaw, null, 2)}\n`);
+  return readEditableConfig(baseDir);
+}
+
+export function getEditableEnvKeys() {
+  return Object.keys(EDITABLE_ENV_KEYS);
+}

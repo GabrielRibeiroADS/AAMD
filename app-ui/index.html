@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Live Trigger Desk</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="backdrop"></div>
+    <main class="shell">
+      <section class="hero">
+        <div>
+          <p class="eyebrow">Painel Local</p>
+          <h1>Live Trigger Desk</h1>
+          <p class="hero-copy">
+            Controle o bot da live sem terminal: inicie, acompanhe a
+            transcrição, ajuste regras e gerencie o login do YouTube em um só
+            lugar.
+          </p>
+        </div>
+        <div class="hero-actions">
+          <button id="startButton" class="primary">Iniciar Bot</button>
+          <button id="stopButton" class="secondary">Parar Bot</button>
+          <button id="resetOauthButton" class="ghost">Trocar Conta Google</button>
+        </div>
+      </section>
+
+      <section class="status-grid">
+        <article class="card status-card">
+          <div class="card-header">
+            <p class="card-title">Status</p>
+            <span id="statusBadge" class="status-pill idle">Parado</span>
+          </div>
+          <dl class="status-list">
+            <div>
+              <dt>Fonte</dt>
+              <dd id="statusSource">-</dd>
+            </div>
+            <div>
+              <dt>Modo</dt>
+              <dd id="statusMode">-</dd>
+            </div>
+            <div>
+              <dt>Dispositivo</dt>
+              <dd id="statusDevice">-</dd>
+            </div>
+            <div>
+              <dt>Modelo</dt>
+              <dd id="statusModel">-</dd>
+            </div>
+            <div>
+              <dt>Transcrições</dt>
+              <dd id="statusTranscripts">0</dd>
+            </div>
+            <div>
+              <dt>Gatilhos</dt>
+              <dd id="statusTriggers">0</dd>
+            </div>
+            <div>
+              <dt>Silêncios Ignorados</dt>
+              <dd id="statusSilence">0</dd>
+            </div>
+          </dl>
+        </article>
+
+        <article id="authCard" class="card auth-card hidden">
+          <div class="card-header">
+            <p class="card-title">Autorização Pendente</p>
+          </div>
+          <p class="auth-copy">
+            O Google pediu autorização para acessar o chat da live.
+          </p>
+          <a
+            id="authLink"
+            class="primary link-button"
+            href="#"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Abrir Login do Google
+          </a>
+        </article>
+      </section>
+
+      <section class="content-grid">
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <p class="card-title">Configuração</p>
+              <p class="card-subtitle">Os dados continuam salvos em `.env` e `config/rules.json`.</p>
+            </div>
+            <div class="inline-actions">
+              <button id="loadDevicesButton" class="secondary small">Listar Dispositivos</button>
+              <button id="saveConfigButton" class="primary small">Salvar</button>
+            </div>
+          </div>
+
+          <form id="settingsForm" class="settings-grid">
+            <label>
+              <span>Fonte de transcrição</span>
+              <select name="transcriptSource">
+                <option value="ffmpeg-whispercpp">Whisper Local</option>
+                <option value="stdin">Teste por texto</option>
+                <option value="ffmpeg-openai">OpenAI</option>
+              </select>
+            </label>
+
+            <label>
+              <span>Formato de entrada</span>
+              <select name="audioInputFormat">
+                <option value="dshow">Windows dshow</option>
+                <option value="pulse">Linux pulse</option>
+                <option value="alsa">Linux alsa</option>
+                <option value="avfoundation">macOS avfoundation</option>
+              </select>
+            </label>
+
+            <label>
+              <span>Dispositivo de áudio</span>
+              <input name="audioDeviceName" placeholder="Microfone / default / CABLE Output" />
+            </label>
+
+            <label>
+              <span>Dispositivos encontrados</span>
+              <select id="audioDevicePicker">
+                <option value="">Carregue a lista para escolher</option>
+              </select>
+            </label>
+
+            <label>
+              <span>Segmento (segundos)</span>
+              <input name="audioSegmentSeconds" type="number" min="1" />
+            </label>
+
+            <label>
+              <span>Poll do áudio (ms)</span>
+              <input name="audioPollIntervalMs" type="number" min="100" step="100" />
+            </label>
+
+            <label>
+              <span>Idade mínima do chunk (ms)</span>
+              <input name="audioMinChunkAgeMs" type="number" min="0" step="100" />
+            </label>
+
+            <label>
+              <span>Pular silêncio</span>
+              <select name="audioSkipSilence">
+                <option value="true">Sim</option>
+                <option value="false">Não</option>
+              </select>
+            </label>
+
+            <label>
+              <span>Limite RMS do silêncio</span>
+              <input name="audioSilenceRmsThreshold" type="number" min="0" step="0.0005" />
+            </label>
+
+            <label>
+              <span>Limite de pico do silêncio</span>
+              <input name="audioSilencePeakThreshold" type="number" min="0" step="0.001" />
+            </label>
+
+            <label>
+              <span>Dry-run</span>
+              <select name="dryRun">
+                <option value="false">Enviar no chat</option>
+                <option value="true">Só simular</option>
+              </select>
+            </label>
+
+            <label>
+              <span>Logs detalhados</span>
+              <select name="verbose">
+                <option value="false">Não</option>
+                <option value="true">Sim</option>
+              </select>
+            </label>
+
+            <label>
+              <span>Whisper CLI</span>
+              <input name="whisperCliPath" />
+            </label>
+
+            <label>
+              <span>Modelo Whisper</span>
+              <input name="whisperModelPath" />
+            </label>
+
+            <label>
+              <span>Threads</span>
+              <input name="whisperThreads" type="number" min="1" />
+            </label>
+
+            <label>
+              <span>Idioma</span>
+              <input name="whisperLanguage" />
+            </label>
+
+            <label>
+              <span>Usar GPU</span>
+              <select name="whisperUseGpu">
+                <option value="false">Não</option>
+                <option value="true">Sim</option>
+              </select>
+            </label>
+
+            <label class="wide">
+              <span>Prompt do Whisper</span>
+              <textarea name="whisperPrompt" rows="2"></textarea>
+            </label>
+
+            <label>
+              <span>Cooldown global (ms)</span>
+              <input name="globalCooldownMs" type="number" min="0" />
+            </label>
+
+            <label>
+              <span>Dedupe de mensagem (ms)</span>
+              <input name="messageDedupeMs" type="number" min="0" />
+            </label>
+
+            <label>
+              <span>Múltiplos gatilhos por chunk</span>
+              <select name="allowMultipleMatches">
+                <option value="false">Não</option>
+                <option value="true">Sim</option>
+              </select>
+            </label>
+
+            <label>
+              <span>Histórico de chunks</span>
+              <input name="transcriptHistorySize" type="number" min="1" />
+            </label>
+
+            <label>
+              <span>OAuth JSON</span>
+              <input name="youtubeClientSecretPath" />
+            </label>
+
+            <label>
+              <span>Token OAuth</span>
+              <input name="youtubeTokenPath" />
+            </label>
+
+            <label>
+              <span>Porta OAuth</span>
+              <input name="youtubeOauthPort" type="number" min="1" />
+            </label>
+          </form>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <p class="card-title">Regras de Disparo</p>
+              <p class="card-subtitle">Cada regra pode ter vários gatilhos e um cooldown próprio.</p>
+            </div>
+            <button id="addRuleButton" class="secondary small">Nova Regra</button>
+          </div>
+          <div id="rulesList" class="rules-list"></div>
+        </article>
+      </section>
+
+      <section class="logs-grid">
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <p class="card-title">Transcrição ao Vivo</p>
+              <p class="card-subtitle">Últimas frases reconhecidas pelo bot.</p>
+            </div>
+          </div>
+          <div id="transcriptsList" class="transcript-feed"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <p class="card-title">Logs</p>
+              <p class="card-subtitle">Inicialização, gatilhos, erros e mensagens enviadas.</p>
+            </div>
+          </div>
+          <pre id="logsView" class="logs-view"></pre>
+        </article>
+      </section>
+    </main>
+
+    <template id="ruleTemplate">
+      <article class="rule-card">
+        <div class="rule-card-header">
+          <input data-field="id" placeholder="id-da-regra" />
+          <label class="inline-toggle">
+            <input data-field="enabled" type="checkbox" checked />
+            <span>Ativa</span>
+          </label>
+          <button type="button" class="ghost small" data-action="remove">Remover</button>
+        </div>
+        <label>
+          <span>Gatilhos</span>
+          <textarea data-field="triggers" rows="2" placeholder="like, like na live"></textarea>
+        </label>
+        <label>
+          <span>Mensagem</span>
+          <textarea data-field="message" rows="3" placeholder="Mensagem enviada ao chat"></textarea>
+        </label>
+        <label>
+          <span>Cooldown próprio (ms)</span>
+          <input data-field="cooldownMs" type="number" min="0" placeholder="Opcional" />
+        </label>
+      </article>
+    </template>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+  </html>
