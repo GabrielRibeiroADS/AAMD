@@ -1,0 +1,6 @@
+<RCC>
+  <qresource prefix="/icons">
+    <file>assets/spin-up.svg</file>
+    <file>assets/spin-down.svg</file>
+  </qresource>
+</RCC>

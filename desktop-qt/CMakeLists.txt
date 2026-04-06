@@ -18,6 +18,7 @@ qt_add_executable(LiveTriggerDeskQt WIN32
   src/main.cpp
   src/MainWindow.cpp
   src/MainWindow.h
+  resources.qrc
 )
 
 target_link_libraries(LiveTriggerDeskQt

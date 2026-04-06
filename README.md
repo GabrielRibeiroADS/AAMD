@@ -147,6 +147,11 @@ Ela usa o backend Node atual como referencia e abre um app nativo para:
 - ver status do backend
 - trocar conta Google
 - abrir o painel web avancado quando necessario
+- editar configuracoes e regras direto na interface Qt
+
+Manual de uso da versao Qt:
+
+- [desktop-qt/MANUAL.md](/D:/Codigos/bot-ia/desktop-qt/MANUAL.md)
 
 Build rapido no Windows:
 
