@@ -137,3 +137,71 @@ export async function detectVoiceActivity(filePath, options = {}) {
     peakThreshold,
   };
 }
+
+export function analyzePcm16Activity(
+  pcmBuffer,
+  {
+    sampleRate = 16000,
+    channels = 1,
+  } = {},
+) {
+  const sampleCount = Math.floor(pcmBuffer.length / 2);
+
+  if (sampleCount <= 0) {
+    return {
+      supported: true,
+      sampleCount: 0,
+      rms: 0,
+      peak: 0,
+      durationMs: 0,
+      sampleRate,
+      channels,
+    };
+  }
+
+  let sumSquares = 0;
+  let peak = 0;
+
+  for (let offset = 0; offset + 1 < pcmBuffer.length; offset += 2) {
+    const sample = pcmBuffer.readInt16LE(offset) / 32768;
+    const absolute = Math.abs(sample);
+    sumSquares += sample * sample;
+    if (absolute > peak) {
+      peak = absolute;
+    }
+  }
+
+  const rms = Math.sqrt(sumSquares / sampleCount);
+  const durationMs = (sampleCount / (channels * sampleRate)) * 1000;
+
+  return {
+    supported: true,
+    sampleCount,
+    rms,
+    peak,
+    durationMs,
+    sampleRate,
+    channels,
+  };
+}
+
+export function detectVoiceActivityFromPcm(
+  pcmBuffer,
+  options = {},
+) {
+  const result = analyzePcm16Activity(pcmBuffer, options);
+  const rmsThreshold = Number(options.rmsThreshold ?? 0.0035);
+  const peakThreshold = Number(options.peakThreshold ?? 0.02);
+  const active =
+    result.sampleCount > 0 &&
+    (result.rms >= rmsThreshold || result.peak >= peakThreshold);
+
+  return {
+    ...result,
+    active,
+    skipped: !active,
+    reason: active ? "voice" : "silence",
+    rmsThreshold,
+    peakThreshold,
+  };
+}

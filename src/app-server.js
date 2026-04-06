@@ -2,13 +2,18 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { listAudioDevices } from "./audio-devices.js";
 import { BotEngine } from "./bot-engine.js";
 import { readEditableConfig, writeEditableConfig } from "./app-config-store.js";
 
-const STATIC_ROOT = path.join(process.cwd(), "app-ui");
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const DEFAULT_STATIC_ROOT = path.resolve(__dirname, "..", "app-ui");
 const MAX_LOG_ENTRIES = 400;
+const MAX_TRANSCRIPTS = 80;
+const DEFAULT_HOST = "127.0.0.1";
 
 function getPanelPort(argv) {
   const portArg = argv.find((arg) => arg.startsWith("--panel-port="));
@@ -32,7 +37,12 @@ function sendJson(response, statusCode, payload) {
   response.end(JSON.stringify(payload));
 }
 
-function sendText(response, statusCode, text, contentType = "text/plain; charset=utf-8") {
+function sendText(
+  response,
+  statusCode,
+  text,
+  contentType = "text/plain; charset=utf-8",
+) {
   response.writeHead(statusCode, {
     "Content-Type": contentType,
     "Cache-Control": "no-store",
@@ -75,7 +85,7 @@ function readJsonBody(request) {
 
       try {
         resolve(JSON.parse(body));
-      } catch (error) {
+      } catch {
         reject(new Error("JSON invalido enviado para a API."));
       }
     });
@@ -94,6 +104,14 @@ function createEventBus() {
     remove(response) {
       clients.delete(response);
     },
+    closeAll() {
+      for (const client of clients) {
+        try {
+          client.end();
+        } catch {}
+      }
+      clients.clear();
+    },
     broadcast(eventName, payload) {
       const data = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
       for (const client of clients) {
@@ -103,13 +121,13 @@ function createEventBus() {
   };
 }
 
-async function serveStaticFile(requestPath, response) {
+async function serveStaticFile(staticRoot, requestPath, response) {
   const normalizedPath = requestPath === "/" ? "/index.html" : requestPath;
   const targetPath = path.normalize(
-    path.join(STATIC_ROOT, normalizedPath.replace(/^\/+/, "")),
+    path.join(staticRoot, normalizedPath.replace(/^\/+/, "")),
   );
 
-  if (!targetPath.startsWith(STATIC_ROOT)) {
+  if (!targetPath.startsWith(staticRoot)) {
     sendText(response, 403, "Acesso negado.");
     return;
   }
@@ -123,13 +141,19 @@ async function serveStaticFile(requestPath, response) {
   sendText(response, 200, content, getMimeType(targetPath));
 }
 
-async function main() {
-  const port = getPanelPort(process.argv.slice(2));
+export async function createAppServer({
+  port = 3030,
+  argv = [],
+  baseDir = process.cwd(),
+  staticRoot = DEFAULT_STATIC_ROOT,
+  onAuthUrl,
+} = {}) {
   const engine = new BotEngine({
-    argv: getBotArgv(process.argv.slice(2)),
+    argv: getBotArgv(argv),
   });
   const events = createEventBus();
   const logs = [];
+  const transcripts = [];
   let lastAuthUrl = null;
 
   function pushLog(entry) {
@@ -157,6 +181,10 @@ async function main() {
   });
 
   engine.on("transcript", (payload) => {
+    transcripts.unshift(payload);
+    while (transcripts.length > MAX_TRANSCRIPTS) {
+      transcripts.pop();
+    }
     events.broadcast("transcript", payload);
   });
 
@@ -170,6 +198,7 @@ async function main() {
 
   engine.on("auth-url", (payload) => {
     lastAuthUrl = payload.url;
+    onAuthUrl?.(payload.url);
     events.broadcast("auth-url", payload);
   });
 
@@ -199,15 +228,22 @@ async function main() {
         return;
       }
 
+      if (request.method === "GET" && requestUrl.pathname === "/api/transcripts") {
+        sendJson(response, 200, {
+          transcripts,
+        });
+        return;
+      }
+
       if (request.method === "GET" && requestUrl.pathname === "/api/config") {
-        const config = await readEditableConfig();
+        const config = await readEditableConfig(baseDir);
         sendJson(response, 200, config);
         return;
       }
 
       if (request.method === "PUT" && requestUrl.pathname === "/api/config") {
         const payload = await readJsonBody(request);
-        const savedConfig = await writeEditableConfig(payload);
+        const savedConfig = await writeEditableConfig(payload, baseDir);
         sendJson(response, 200, {
           config: savedConfig,
           restartRequired: engine.getStatus().running,
@@ -240,8 +276,8 @@ async function main() {
       }
 
       if (request.method === "POST" && requestUrl.pathname === "/api/oauth/reset") {
-        const config = await readEditableConfig();
-        const tokenPath = path.resolve(process.cwd(), config.settings.youtubeTokenPath);
+        const config = await readEditableConfig(baseDir);
+        const tokenPath = path.resolve(baseDir, config.settings.youtubeTokenPath);
 
         if (fs.existsSync(tokenPath)) {
           await fsp.unlink(tokenPath);
@@ -262,7 +298,9 @@ async function main() {
           Connection: "keep-alive",
         });
 
-        response.write(`event: status\ndata: ${JSON.stringify(engine.getStatus())}\n\n`);
+        response.write(
+          `event: status\ndata: ${JSON.stringify(engine.getStatus())}\n\n`,
+        );
         response.write(
           `event: snapshot\ndata: ${JSON.stringify({ logs, authUrl: lastAuthUrl })}\n\n`,
         );
@@ -275,7 +313,7 @@ async function main() {
         return;
       }
 
-      await serveStaticFile(requestUrl.pathname, response);
+      await serveStaticFile(staticRoot, requestUrl.pathname, response);
     } catch (error) {
       sendJson(response, 500, {
         error: error.message,
@@ -283,11 +321,80 @@ async function main() {
     }
   });
 
-  server.listen(port, "127.0.0.1", () => {
+  const actualPort = await listenOnAvailablePort(server, port);
+  if (actualPort !== port) {
     pushSystemLog(
-      "info",
-      `[app] painel local iniciado em http://127.0.0.1:${port}`,
+      "warn",
+      `[app] porta ${port} ocupada, usando http://${DEFAULT_HOST}:${actualPort}`,
     );
+  }
+
+  pushSystemLog("info", `[app] painel local iniciado em http://${DEFAULT_HOST}:${actualPort}`);
+
+  return {
+    engine,
+    server,
+    getUrl() {
+      return `http://${DEFAULT_HOST}:${actualPort}`;
+    },
+    async close() {
+      try {
+        await engine.stop();
+      } catch {}
+
+      events.closeAll();
+
+      await new Promise((resolve) => {
+        server.close(() => resolve());
+      });
+    },
+  };
+}
+
+function listenOnce(server, port) {
+  return new Promise((resolve, reject) => {
+    const onError = (error) => {
+      server.off("listening", onListening);
+      reject(error);
+    };
+
+    const onListening = () => {
+      server.off("error", onError);
+      resolve(port);
+    };
+
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(port, DEFAULT_HOST);
+  });
+}
+
+async function listenOnAvailablePort(server, preferredPort, maxAttempts = 20) {
+  let candidatePort = preferredPort;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      return await listenOnce(server, candidatePort);
+    } catch (error) {
+      if (error.code !== "EADDRINUSE") {
+        throw error;
+      }
+
+      candidatePort += 1;
+    }
+  }
+
+  throw new Error(
+    `Nao foi possivel encontrar uma porta livre a partir de ${preferredPort}.`,
+  );
+}
+
+async function main() {
+  const port = getPanelPort(process.argv.slice(2));
+  await createAppServer({
+    port,
+    argv: process.argv.slice(2),
+    baseDir: process.cwd(),
   });
 }
 

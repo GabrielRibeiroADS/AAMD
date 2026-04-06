@@ -4,3 +4,4 @@ runtime/
 credentials/google-token.json
 models/*.bin
 *.log
+desktop-qt/build/

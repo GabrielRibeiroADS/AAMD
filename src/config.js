@@ -134,6 +134,11 @@ function normalizeRule(rule, index, defaultRuleCooldownMs) {
     message: rule.message.trim(),
     triggers: [...rule.triggers],
     normalizedTriggers,
+    matchMode: ["contains", "startsWith", "exact", "command"].includes(
+      rule.matchMode,
+    )
+      ? rule.matchMode
+      : "contains",
     cooldownMs: toInteger(rule.cooldownMs, defaultRuleCooldownMs),
   };
 }
@@ -194,6 +199,12 @@ export async function loadAppConfig(argv) {
       3,
     ),
     rules,
+    commands: {
+      prefixes: String(process.env.COMMAND_PREFIXES ?? "")
+        .split(/[\n,]+/)
+        .map((item) => normalizeText(item))
+        .filter(Boolean),
+    },
     youtube: {
       credentialsPath: path.resolve(
         process.cwd(),
@@ -220,6 +231,14 @@ export async function loadAppConfig(argv) {
       ),
       silencePeakThreshold: Number.parseFloat(
         process.env.AUDIO_SILENCE_PEAK_THRESHOLD ?? "0.02",
+      ),
+      liveWindowMs: toInteger(process.env.AUDIO_LIVE_WINDOW_MS, 1800),
+      liveStepMs: toInteger(process.env.AUDIO_LIVE_STEP_MS, 700),
+      liveMinAudioMs: toInteger(process.env.AUDIO_LIVE_MIN_AUDIO_MS, 900),
+      liveMaxBufferMs: toInteger(process.env.AUDIO_LIVE_MAX_BUFFER_MS, 5000),
+      liveDuplicateWindowMs: toInteger(
+        process.env.AUDIO_LIVE_DUPLICATE_WINDOW_MS,
+        2500,
       ),
       segmentDir: path.resolve(
         process.cwd(),

@@ -101,6 +101,7 @@
               <span>Fonte de transcrição</span>
               <select name="transcriptSource">
                 <option value="ffmpeg-whispercpp">Whisper Local</option>
+                <option value="ffmpeg-whispercpp-live">Whisper Local Baixa Latencia</option>
                 <option value="stdin">Teste por texto</option>
                 <option value="ffmpeg-openai">OpenAI</option>
               </select>
@@ -162,6 +163,31 @@
             </label>
 
             <label>
+              <span>Janela live (ms)</span>
+              <input name="audioLiveWindowMs" type="number" min="500" step="100" />
+            </label>
+
+            <label>
+              <span>Passo live (ms)</span>
+              <input name="audioLiveStepMs" type="number" min="200" step="100" />
+            </label>
+
+            <label>
+              <span>Áudio mínimo live (ms)</span>
+              <input name="audioLiveMinAudioMs" type="number" min="200" step="100" />
+            </label>
+
+            <label>
+              <span>Buffer máximo live (ms)</span>
+              <input name="audioLiveMaxBufferMs" type="number" min="1000" step="100" />
+            </label>
+
+            <label>
+              <span>Janela anti-duplicata (ms)</span>
+              <input name="audioLiveDuplicateWindowMs" type="number" min="0" step="100" />
+            </label>
+
+            <label>
               <span>Dry-run</span>
               <select name="dryRun">
                 <option value="false">Enviar no chat</option>
@@ -208,6 +234,14 @@
             <label class="wide">
               <span>Prompt do Whisper</span>
               <textarea name="whisperPrompt" rows="2"></textarea>
+            </label>
+
+            <label class="wide">
+              <span>Prefixos do modo comando</span>
+              <input
+                name="commandPrefixes"
+                placeholder="bot, comando"
+              />
             </label>
 
             <label>
@@ -298,6 +332,15 @@
         <label>
           <span>Gatilhos</span>
           <textarea data-field="triggers" rows="2" placeholder="like, like na live"></textarea>
+        </label>
+        <label>
+          <span>Modo de correspondência</span>
+          <select data-field="matchMode">
+            <option value="contains">Contém</option>
+            <option value="startsWith">Começa com</option>
+            <option value="exact">Exato</option>
+            <option value="command">Comando</option>
+          </select>
         </label>
         <label>
           <span>Mensagem</span>

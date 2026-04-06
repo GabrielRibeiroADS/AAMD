@@ -33,12 +33,18 @@ const EDITABLE_ENV_KEYS = {
   AUDIO_SKIP_SILENCE: "audioSkipSilence",
   AUDIO_SILENCE_RMS_THRESHOLD: "audioSilenceRmsThreshold",
   AUDIO_SILENCE_PEAK_THRESHOLD: "audioSilencePeakThreshold",
+  AUDIO_LIVE_WINDOW_MS: "audioLiveWindowMs",
+  AUDIO_LIVE_STEP_MS: "audioLiveStepMs",
+  AUDIO_LIVE_MIN_AUDIO_MS: "audioLiveMinAudioMs",
+  AUDIO_LIVE_MAX_BUFFER_MS: "audioLiveMaxBufferMs",
+  AUDIO_LIVE_DUPLICATE_WINDOW_MS: "audioLiveDuplicateWindowMs",
   WHISPER_CLI_PATH: "whisperCliPath",
   WHISPER_MODEL_PATH: "whisperModelPath",
   WHISPER_THREADS: "whisperThreads",
   WHISPER_LANGUAGE: "whisperLanguage",
   WHISPER_USE_GPU: "whisperUseGpu",
   WHISPER_PROMPT: "whisperPrompt",
+  COMMAND_PREFIXES: "commandPrefixes",
 };
 
 function parseEnvFile(content) {
@@ -138,12 +144,21 @@ function buildEditableSettings(envMap, rawConfig) {
     audioSilencePeakThreshold: Number.parseFloat(
       envMap.AUDIO_SILENCE_PEAK_THRESHOLD ?? "0.02",
     ),
+    audioLiveWindowMs: toInteger(envMap.AUDIO_LIVE_WINDOW_MS, 1800),
+    audioLiveStepMs: toInteger(envMap.AUDIO_LIVE_STEP_MS, 700),
+    audioLiveMinAudioMs: toInteger(envMap.AUDIO_LIVE_MIN_AUDIO_MS, 900),
+    audioLiveMaxBufferMs: toInteger(envMap.AUDIO_LIVE_MAX_BUFFER_MS, 5000),
+    audioLiveDuplicateWindowMs: toInteger(
+      envMap.AUDIO_LIVE_DUPLICATE_WINDOW_MS,
+      2500,
+    ),
     whisperCliPath: envMap.WHISPER_CLI_PATH ?? "whisper-cli",
     whisperModelPath: envMap.WHISPER_MODEL_PATH ?? "models/ggml-base.bin",
     whisperThreads: toInteger(envMap.WHISPER_THREADS, 8),
     whisperLanguage: envMap.WHISPER_LANGUAGE ?? "pt",
     whisperUseGpu: toBoolean(envMap.WHISPER_USE_GPU, false),
     whisperPrompt: envMap.WHISPER_PROMPT ?? "",
+    commandPrefixes: envMap.COMMAND_PREFIXES ?? "bot",
   };
 }
 
@@ -167,12 +182,18 @@ function buildEnvValues(settings) {
     AUDIO_SKIP_SILENCE: settings.audioSkipSilence,
     AUDIO_SILENCE_RMS_THRESHOLD: settings.audioSilenceRmsThreshold,
     AUDIO_SILENCE_PEAK_THRESHOLD: settings.audioSilencePeakThreshold,
+    AUDIO_LIVE_WINDOW_MS: settings.audioLiveWindowMs,
+    AUDIO_LIVE_STEP_MS: settings.audioLiveStepMs,
+    AUDIO_LIVE_MIN_AUDIO_MS: settings.audioLiveMinAudioMs,
+    AUDIO_LIVE_MAX_BUFFER_MS: settings.audioLiveMaxBufferMs,
+    AUDIO_LIVE_DUPLICATE_WINDOW_MS: settings.audioLiveDuplicateWindowMs,
     WHISPER_CLI_PATH: settings.whisperCliPath,
     WHISPER_MODEL_PATH: settings.whisperModelPath,
     WHISPER_THREADS: settings.whisperThreads,
     WHISPER_LANGUAGE: settings.whisperLanguage,
     WHISPER_USE_GPU: settings.whisperUseGpu,
     WHISPER_PROMPT: settings.whisperPrompt,
+    COMMAND_PREFIXES: settings.commandPrefixes,
   };
 }
 
@@ -242,6 +263,11 @@ function normalizeRule(rule, index) {
   return {
     id: String(rule.id ?? `rule-${index + 1}`).trim(),
     enabled: rule.enabled !== false,
+    matchMode: ["contains", "startsWith", "exact", "command"].includes(
+      rule.matchMode,
+    )
+      ? rule.matchMode
+      : "contains",
     triggers,
     message: String(rule.message ?? "").trim(),
     cooldownMs:

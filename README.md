@@ -10,6 +10,7 @@ O MVP tem dois modos:
 
 - `stdin`: voce digita frases no terminal para testar os gatilhos sem audio real
 - `ffmpeg-whispercpp`: captura audio e transcreve localmente com `whisper.cpp`
+- `ffmpeg-whispercpp-live`: captura audio em fluxo continuo para reduzir latencia
 - `ffmpeg-openai`: captura audio e transcreve com a API da OpenAI
 
 ## O que ja esta pronto
@@ -111,6 +112,48 @@ No painel local voce consegue:
 - acompanhar logs e transcricoes
 - limpar o token OAuth para trocar de conta
 - acompanhar quantos chunks silenciosos foram ignorados antes da transcricao
+- escolher o modo de correspondencia de cada regra, incluindo `Comando`
+
+## App desktop
+
+Agora o projeto tambem tem uma casca inicial de software desktop usando Electron.
+
+Depois de instalar a dependencia, voce pode abrir o software com:
+
+```bash
+npm run desktop
+```
+
+No Windows, tambem pode usar:
+
+```text
+start-desktop.bat
+```
+
+Essa versao abre o mesmo painel dentro de uma janela nativa, sem depender do navegador aberto manualmente.
+
+Se ja existir um painel rodando em `http://127.0.0.1:3030`, o app desktop tenta reutilizar esse painel. Se a porta estiver ocupada por outro processo, o servidor local tenta subir na proxima porta livre.
+
+## Casca Qt6
+
+Se voce preferir um shell nativo mais leve que o Electron, agora existe tambem uma versao inicial em `Qt6 Widgets` em:
+
+[desktop-qt/README.md](/D:/Codigos/bot-ia/desktop-qt/README.md)
+
+Ela usa o backend Node atual como referencia e abre um app nativo para:
+
+- iniciar e parar o bot
+- acompanhar logs e transcricoes
+- ver status do backend
+- trocar conta Google
+- abrir o painel web avancado quando necessario
+
+Build rapido no Windows:
+
+```powershell
+cmake -S desktop-qt -B desktop-qt/build -DCMAKE_PREFIX_PATH="C:/Qt/SEU_KIT"
+cmake --build desktop-qt/build --config Release
+```
 
 ## Audio real no Windows
 
@@ -190,6 +233,18 @@ O caminho inicial mais simples e deixar `WHISPER_USE_GPU=false`. Depois, se voce
 npm run start:live
 ```
 
+Para testar a fonte de menor latencia:
+
+```bash
+npm run start:live:lowlatency
+```
+
+Ou, no painel local, selecione:
+
+```text
+Whisper Local Baixa Latencia
+```
+
 Se quiser facilitar para outro usuario no Windows, voce tambem pode iniciar com:
 
 ```bat
@@ -228,17 +283,33 @@ Esse modo depende de `OPENAI_API_KEY`.
     {
       "id": "pedir-like",
       "triggers": ["like", "like na live"],
+      "matchMode": "contains",
       "message": "Galera, deixa o like na live para fortalecer!"
     },
     {
       "id": "promo-plataforma",
       "triggers": ["plataforma", "curso", "comunidade"],
+      "matchMode": "command",
       "message": "Conheca a plataforma: https://seulink.com",
       "cooldownMs": 180000
     }
   ]
 }
 ```
+
+Com `COMMAND_PREFIXES=bot, comando`, uma regra em modo `command` passa a responder melhor a frases como:
+
+```text
+bot plataforma
+comando curso
+```
+
+Modos disponiveis por regra:
+
+- `contains`: dispara se o gatilho aparecer em qualquer ponto da frase
+- `startsWith`: dispara se a frase comecar com o gatilho
+- `exact`: dispara so se a frase for exatamente o gatilho
+- `command`: exige um prefixo configurado em `COMMAND_PREFIXES` e depois o gatilho
 
 ## Limites deste MVP
 

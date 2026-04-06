@@ -132,6 +132,7 @@ function renderRule(rule = {}) {
     id: card.querySelector('[data-field="id"]'),
     enabled: card.querySelector('[data-field="enabled"]'),
     triggers: card.querySelector('[data-field="triggers"]'),
+    matchMode: card.querySelector('[data-field="matchMode"]'),
     message: card.querySelector('[data-field="message"]'),
     cooldownMs: card.querySelector('[data-field="cooldownMs"]'),
   };
@@ -141,6 +142,7 @@ function renderRule(rule = {}) {
   fields.triggers.value = Array.isArray(rule.triggers)
     ? rule.triggers.join(", ")
     : "";
+  fields.matchMode.value = rule.matchMode ?? "contains";
   fields.message.value = rule.message ?? "";
   fields.cooldownMs.value = rule.cooldownMs ?? "";
 
@@ -160,6 +162,7 @@ function collectRules() {
       .value.split(/[\n,]+/)
       .map((item) => item.trim())
       .filter(Boolean),
+    matchMode: card.querySelector('[data-field="matchMode"]').value,
     message: card.querySelector('[data-field="message"]').value.trim(),
     cooldownMs: card.querySelector('[data-field="cooldownMs"]').value.trim(),
   }));
@@ -201,12 +204,20 @@ function collectSettings() {
     audioSilencePeakThreshold: Number(
       data.get("audioSilencePeakThreshold") || 0.02,
     ),
+    audioLiveWindowMs: Number(data.get("audioLiveWindowMs") || 1800),
+    audioLiveStepMs: Number(data.get("audioLiveStepMs") || 700),
+    audioLiveMinAudioMs: Number(data.get("audioLiveMinAudioMs") || 900),
+    audioLiveMaxBufferMs: Number(data.get("audioLiveMaxBufferMs") || 5000),
+    audioLiveDuplicateWindowMs: Number(
+      data.get("audioLiveDuplicateWindowMs") || 2500,
+    ),
     whisperCliPath: data.get("whisperCliPath"),
     whisperModelPath: data.get("whisperModelPath"),
     whisperThreads: Number(data.get("whisperThreads") || 8),
     whisperLanguage: data.get("whisperLanguage"),
     whisperUseGpu: data.get("whisperUseGpu") === "true",
     whisperPrompt: data.get("whisperPrompt"),
+    commandPrefixes: data.get("commandPrefixes"),
   };
 }
 

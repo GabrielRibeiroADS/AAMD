@@ -4,6 +4,7 @@ import { ChatDispatcher } from "./chat-dispatcher.js";
 import { loadAppConfig } from "./config.js";
 import { RuleEngine } from "./rules.js";
 import { createFfmpegOpenAiSource } from "./transcript-sources/ffmpeg-openai-source.js";
+import { createFfmpegWhisperCppLiveSource } from "./transcript-sources/ffmpeg-whispercpp-live-source.js";
 import { createFfmpegWhisperCppSource } from "./transcript-sources/ffmpeg-whispercpp-source.js";
 import { createStdinSource } from "./transcript-sources/stdin-source.js";
 import { YouTubeChatClient } from "./youtube-chat.js";
@@ -24,8 +25,15 @@ function createTranscriptSource(config) {
     });
   }
 
+  if (config.source === "ffmpeg-whispercpp-live") {
+    return createFfmpegWhisperCppLiveSource({
+      audio: config.audio,
+      whisper: config.whisper,
+    });
+  }
+
   throw new Error(
-    `Fonte de transcricao desconhecida: ${config.source}. Use stdin, ffmpeg-whispercpp ou ffmpeg-openai.`,
+    `Fonte de transcricao desconhecida: ${config.source}. Use stdin, ffmpeg-whispercpp, ffmpeg-whispercpp-live ou ffmpeg-openai.`,
   );
 }
 
@@ -164,7 +172,7 @@ export class BotEngine extends EventEmitter {
     });
 
     this.config = await loadAppConfig(this.argv);
-    this.ruleEngine = new RuleEngine(this.config.rules);
+    this.ruleEngine = new RuleEngine(this.config.rules, this.config.commands);
     this.transcriptHistory = [];
 
     logger.info(`[boot] source=${this.config.source} dryRun=${this.config.dryRun}`);
