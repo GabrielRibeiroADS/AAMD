@@ -27,6 +27,7 @@ function updateControls() {
   const busy = ["starting", "running", "stopping"].includes(bot?.status);
   const loginBusy = ["starting", "waiting"].includes(state.oauth?.status);
   elements.startButton.disabled = !state.online || !bot || busy || loginBusy || state.busyActions.has("startButton") || state.busyActions.has("testAudioButton");
+  elements.liveSendMode.disabled = elements.startButton.disabled || state.busyActions.has("saveConfigButton");
   elements.stopButton.disabled = !state.online || !["starting", "running"].includes(bot?.status) || state.busyActions.has("stopButton");
   elements.testTextButton.disabled = !state.online || !bot?.running || bot.configSummary?.source !== "stdin" || !bot.configSummary?.dryRun;
   elements.testAudioButton.disabled = !state.online || busy || state.busyActions.has("testAudioButton");
@@ -42,6 +43,7 @@ const elements = {
   logsView: document.querySelector("#logsView"),
   transcriptsList: document.querySelector("#transcriptsList"),
   statusBadge: document.querySelector("#statusBadge"),
+  liveSendMode: document.querySelector("#liveSendMode"),
   statusSource: document.querySelector("#statusSource"),
   statusMode: document.querySelector("#statusMode"),
   statusDevice: document.querySelector("#statusDevice"),
@@ -337,8 +339,20 @@ function renderSummary(status) {
   elements.stopButton.hidden = !active;
   const settings = collectSettings();
   const config = active && status.configSummary ? status.configSummary : { ...settings, source: settings.transcriptSource };
-  elements.statusMode.textContent = config.dryRun ? "Só simular · Sem envio ao chat" :
-    active ? "Envio ao chat ativado" : "Enviar mensagens no chat do YouTube";
+  for (const option of elements.liveSendMode.elements) {
+    option.setAttribute("aria-pressed", String(option.value === String(config.dryRun)));
+  }
+  const mode = config.dryRun ? "simulation" : "live";
+  const modeText = config.dryRun ? "Nenhuma mensagem será enviada ao chat." :
+    active ? "O bot envia as mensagens dos gatilhos no chat do YouTube." :
+      "Confirme ao iniciar o bot para publicar no chat do YouTube.";
+  if (elements.statusMode.dataset.mode !== mode) {
+    elements.statusMode.dataset.mode = mode;
+    elements.statusMode.firstElementChild.textContent = config.dryRun ? "Simulação" : "Envio ao chat";
+  }
+  if (elements.statusMode.lastElementChild.textContent !== modeText) {
+    elements.statusMode.lastElementChild.textContent = modeText;
+  }
   elements.statusSource.textContent = { stdin: "Teste por texto", "ffmpeg-whispercpp": "Whisper local", "ffmpeg-whispercpp-live": "Whisper de baixa latência", "ffmpeg-openai": "OpenAI (nuvem)" }[config.source] ?? "—";
   elements.statusDevice.textContent = config.source === "stdin" ? "Não utilizado" : config.audioDeviceName || "Padrão";
   const modelPath = config.source?.startsWith("ffmpeg-whispercpp") ? config.whisperModelPath : "";
@@ -348,6 +362,12 @@ function renderSummary(status) {
 }
 elements.settingsForm.addEventListener("change", () => {
   if (state.status) renderSummary(state.status);
+});
+elements.liveSendMode.addEventListener("click", (event) => {
+  const option = event.target.closest("button");
+  if (!option || elements.liveSendMode.disabled) return;
+  elements.settingsForm.elements.namedItem("dryRun").value = option.value;
+  renderSummary(state.status);
 });
 document.querySelector("#setupDialog").addEventListener("close", () => openPage("live"));
 
@@ -729,6 +749,7 @@ function connectEvents() {
 }
 
 async function startBot() {
+  updateControls();
   if (cloudToggle.checked && !window.confirm("Enviar áudio à OpenAI com cobrança da API, mesmo em simulação?")) return;
   if (collectSettings().transcriptSource === "stdin" && !collectSettings().dryRun) throw new Error("Para testar frases na interface, selecione Só simular.");
   if (!collectSettings().dryRun && !window.confirm("Iniciar envios reais no chat da sua live?")) return;

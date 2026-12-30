@@ -50,6 +50,15 @@ h1 {font-size:27px;letter-spacing:-.8px;outline:none}
 .card,.rule-card,.settings-section {background:white;padding:21px 23px;border:1px solid var(--line);border-radius:16px;box-shadow:0 2px 4px #24233904;overflow-wrap:anywhere}
 .console {isolation:isolate;position:relative;overflow:hidden;background:linear-gradient(112deg,#302360,#4b34ab 55%,#7852ed);color:white;border-radius:18px;padding:22px 28px}
 .console .card-header {justify-content:flex-start;gap:15px}
+.live-send-mode {display:inline-flex;gap:3px;margin:0;padding:3px;border:1px solid #ffffff40;border-radius:10px;background:#170a13d9}
+.live-send-mode button {min-height:30px;padding:5px 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:#f7e1e8;font-size:12px;line-height:1.25}
+.live-send-mode button:hover {background:#ffffff1a;color:white}
+.live-send-mode button[value="true"][aria-pressed="true"] {background:#d6f5ff;color:#123d52;border-color:#d6f5ff}
+.live-send-mode button[value="false"][aria-pressed="true"] {background:#ffd1d9;color:#61122b;border-color:#ffd1d9}
+.live-send-mode:disabled button[aria-pressed="true"] {opacity:1}
+.console .live-mode-status {display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 9px;margin-top:9px;font-size:14px}
+.live-mode-status strong {color:#b6ebff}
+.live-mode-status[data-mode="live"] strong {color:#ffb8c7}
 .console h2 {font-size:23px}
 .console p {color:#ece7ff;margin:4px 0 17px}
 .wave {position:absolute;right:0;top:10%;width:55%;height:80%;stroke:#d6caff;stroke-width:2.4;opacity:.68;mask-image:linear-gradient(90deg,transparent,#000 50%);z-index:-1}

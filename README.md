@@ -3,7 +3,7 @@
 **[Baixar o AAMD para Windows ou Linux](https://github.com/GabrielRibeiroADS/bot-ia/releases/latest)** · [Guia de instalação e uso](AAMD.md)
 
 O AAMD reconhece frases na sua live do YouTube e publica mensagens no chat conforme as regras que você configurar.
-Versão 0.5.2 (Tauri 2). Para começar, use o modo de simulação.
+Versão 0.5.3 (Tauri 2). Para começar, use o modo de simulação.
 Inclui verificacao de preparacao, teste de audio, simulador por texto na interface, Whisper persistente,
 cancelamento de sessoes/downloads, recuperacao de OAuth e exportacao sem credenciais.
 

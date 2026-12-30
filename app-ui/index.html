@@ -41,8 +41,18 @@
       <section data-view="live">
         <article class="console">
           <svg class="wave" viewBox="0 0 500 140" preserveAspectRatio="none" aria-hidden="true"></svg>
-          <div class="card-header"><h2>Bot da live</h2><span id="statusBadge" class="status-pill idle">Parado</span></div>
-          <p id="statusMode"></p>
+          <div class="card-header">
+            <h2>Bot da live</h2>
+            <span id="statusBadge" class="status-pill idle">Parado</span>
+            <fieldset id="liveSendMode" class="live-send-mode" aria-label="Envio de mensagens" aria-describedby="statusMode" disabled>
+              <button type="button" value="true" aria-pressed="true">Simular</button>
+              <button type="button" value="false" aria-pressed="false">Enviar no chat</button>
+            </fieldset>
+          </div>
+          <p id="statusMode" class="live-mode-status" data-mode="simulation" role="status" aria-atomic="true">
+            <strong>Simulação</strong>
+            <span>Nenhuma mensagem será enviada ao chat.</span>
+          </p>
           <button id="startButton" disabled>Iniciar Bot</button>
           <button id="stopButton" hidden>Parar Bot</button>
         </article>
@@ -689,7 +699,7 @@
 
         <details class="help-callout oauth-guide">
           <summary>Como configurar suas credenciais Google do zero</summary>
-          <p>Se é a primeira vez, siga os passos abaixo. A cota da API pertence ao projeto do Google Cloud. A conta do canal que você autorizar enviará as mensagens. Se o JSON já estiver configurado, vá ao passo 8. Para simular, não é preciso fazer login.</p>
+          <p>Se é a primeira vez, siga os passos abaixo. A cota da API pertence ao projeto do Google Cloud. A conta do canal que você autorizar enviará as mensagens. Se já baixou o JSON, vá ao passo 7 para indicar onde ele está. Se já configurou o caminho, vá ao passo 8. Para simular, não é preciso fazer login.</p>
           <aside class="oauth-notice">
             <strong>Antes de autorizar, confira o que o Google permite</strong>
             <p>O escopo <code>youtube.force-ssl</code> permite ver, editar e <strong>excluir permanentemente vídeos</strong>, avaliações, comentários e legendas do YouTube. A permissão vai além do chat.</p>
@@ -729,8 +739,10 @@
               <strong>Indique o arquivo no AAMD</strong>
               <p>Se estiver na configuração guiada, feche o guia pelo X para acessar as configurações. As etapas anteriores já foram salvas.</p>
               <p>Faça a troca com o bot parado, fora da transmissão. Se estiver substituindo uma integração, use <em>Painel da live → Conta Google → Desconectar / trocar conta</em> antes de mudar o arquivo.</p>
-              <p>Em <em>Configurações → Avançado → YouTube e OAuth</em>, cole em <em>OAuth JSON</em> o caminho completo do arquivo, incluindo o nome e a extensão .json, sem aspas. O campo recebe o caminho, nunca o conteúdo do arquivo.</p>
-              <p>Se preferir o caminho padrão, salve o arquivo como <code>credentials/google-oauth-client.json</code> dentro da pasta de dados do app instalado ou na raiz do projeto em desenvolvimento. Mantenha esse caminho relativo em <em>OAuth JSON</em>.</p>
+              <p>Em <em>Configurações → Avançado → YouTube e OAuth</em>, o campo <em>OAuth JSON</em> aponta para um arquivo que já existe no seu computador. Digitar o caminho só indica onde o AAMD deve procurar o JSON.</p>
+              <p><strong>Se o JSON já está em outra pasta</strong>, mantenha o arquivo onde está e cole o caminho completo, com o nome e a extensão, sem aspas. Por exemplo, <code>D:\Credenciais\meu-cliente-google.json</code>.</p>
+              <p><strong>Se preferir a pasta padrão no Windows</strong>, cole <code>%APPDATA%\com.aamd.desktop\credentials</code> na barra de endereços do Explorador de Arquivos. Copie o JSON baixado para essa pasta com o nome <code>google-oauth-client.json</code> e deixe <code>credentials/google-oauth-client.json</code> no campo <em>OAuth JSON</em>.</p>
+              <p>A pasta padrão fica no perfil do Windows, mesmo quando o AAMD está instalado no disco D:. Em desenvolvimento, o caminho relativo usa a raiz do projeto.</p>
               <p>Deixe <em>Token OAuth</em> no valor padrão. O app salva a autorização ali. Use <em>Porta OAuth</em> igual a <code>0</code> para escolher uma porta livre e clique em <em>Salvar alterações</em>.</p>
             </li>
             <li>
@@ -740,7 +752,7 @@
             <li>
               <strong>Teste antes de publicar no chat</strong>
               <p>Crie e salve uma regra em <em>Regras</em>. Em <em>Configurações → Simples</em>, selecione <em>Teste por texto</em> e <em>Só simular</em>. Salve, volte ao painel, clique em <em>Iniciar Bot</em>, digite o gatilho e clique em <em>Testar frase</em>. Confira a mensagem em <em>Registros</em>. Essa simulação não testa o acesso ao chat.</p>
-              <p>Para testar o envio real, pare a simulação, escolha a fonte de áudio e configure o microfone e o modelo. Inicie uma live de teste com chat ativo no canal conectado. Selecione <em>Enviar no chat</em>, salve, inicie o bot e confirme. Fale o gatilho e confira a mensagem publicada no chat.</p>
+              <p>Para testar o envio real, pare a simulação, escolha a fonte de áudio e configure o microfone e o modelo. Inicie uma live de teste com chat ativo no canal conectado. No <em>Painel da live</em>, selecione <em>Enviar no chat</em> ao lado do status do bot. Clique em <em>Iniciar Bot</em> e confirme. Fale o gatilho e confira a mensagem publicada no chat.</p>
             </li>
           </ol>
           <strong>Quando publicar o aplicativo?</strong>
