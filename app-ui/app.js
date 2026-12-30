@@ -901,12 +901,16 @@ elements.settingsForm.addEventListener("submit", event => {
 const helpLinkStatus = document.querySelector("#helpLinkStatus");
 document.querySelector("#cloudOptions").addEventListener("click", openExternalLink);
 elements.helpDialog.addEventListener("click", openExternalLink);
+const setupGoogleGuide = document.querySelector("#setupGoogleGuide");
+setupGoogleGuide.append(elements.helpDialog.querySelector(".oauth-guide").cloneNode(true));
+setupGoogleGuide.addEventListener("click", openExternalLink);
 async function openExternalLink(event) {
   const link = event.target.closest("a");
   if (!link || window.__LIVE_TRIGGER_DESK_RUNTIME__ !== "tauri") return;
   event.preventDefault();
   const href = link.href;
-  const helpLinkStatus = document.querySelector(link.closest("#cloudOptions") ? "#cloudLinkStatus" : "#helpLinkStatus");
+  const helpLinkStatus = document.querySelector(link.closest("#setupGoogleGuide") ? "#setupLinkStatus"
+    : link.closest("#cloudOptions") ? "#cloudLinkStatus" : "#helpLinkStatus");
   const paragraph = link.closest("p, .help-links, li");
   paragraph.after(helpLinkStatus);
   helpLinkStatus.hidden = false;

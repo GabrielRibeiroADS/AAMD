@@ -171,7 +171,8 @@ progress {width:100%}
   place-items: center;
 }
 .icon-button svg { width: 20px; height: 20px; }
-#helpLinkStatus { overflow-wrap: anywhere; user-select: text; }
+#helpLinkStatus, #setupLinkStatus { overflow-wrap: anywhere; user-select: text; }
+#setupGoogleGuide { margin-top: 18px; }
 
 .help-dialog-content {
   max-height: calc(100vh - 150px);

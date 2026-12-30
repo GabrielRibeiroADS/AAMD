@@ -34,7 +34,7 @@ export function createSetupGuide({ api, state, elements, collectSettings, collec
     ui.Google.disabled = pending || !state.online || botBusy || loginBusy() || !state.oauth?.credentialsConfigured;
     ui.Google.textContent = elements.connectGoogleButton.textContent;
     ui.GoogleStatus.textContent = state.oauth?.credentialsConfigured ? state.oauth.message
-      : "Configure o arquivo do seu projeto em Configurações → Avançado → YouTube e OAuth → OAuth JSON. Para simular, continue sem conta.";
+      : "Para liberar o login, configure o arquivo OAuth JSON seguindo o passo a passo abaixo. Para simular sem conta, clique em Continuar para o teste.";
     ui.CancelGoogle.classList.toggle("hidden", !loginBusy());
     const url = state.authUrl;
     ui.GoogleLink.classList.toggle("hidden", !url);
@@ -74,6 +74,7 @@ export function createSetupGuide({ api, state, elements, collectSettings, collec
       if (index === step) item.setAttribute("aria-current", "step"); else item.removeAttribute("aria-current");
     });
     ui.StepLabel.textContent = `Etapa ${step + 1} de 5`;
+    if (step === 3) ui.Dialog.querySelector(".oauth-guide").open = !state.oauth?.credentialsConfigured;
     ui.Dialog.querySelector(".setup-content").scrollTop = 0;
     ui.Title.focus();
     refresh();

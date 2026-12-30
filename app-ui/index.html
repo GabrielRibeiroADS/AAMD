@@ -610,7 +610,8 @@
             <button id="setupCancelGoogle" class="ghost hidden" type="button">Cancelar login</button>
             <a id="setupGoogleLink" class="secondary link-button hidden" target="_blank" rel="noreferrer">Continuar no navegador</a>
           </div>
-          <p class="card-subtitle">Você pode continuar sem Google para simular. Para enviar no chat, abra Como usar e siga o guia de credenciais do seu projeto.</p>
+          <div id="setupGoogleGuide"></div>
+          <p id="setupLinkStatus" class="card-subtitle" role="status" hidden></p>
         </section>
         <section data-setup-step="4" hidden>
           <h3>Vamos conferir antes de iniciar</h3>
@@ -688,7 +689,7 @@
 
         <details class="help-callout oauth-guide">
           <summary>Como configurar suas credenciais Google do zero</summary>
-          <p>Use este guia se você administra a integração. Se o app já veio configurado, vá direto ao passo 8. Para simular, você pode ficar sem login.</p>
+          <p>Se é a primeira vez, siga os passos abaixo. A cota da API pertence ao projeto do Google Cloud. A conta do canal que você autorizar enviará as mensagens. Se o JSON já estiver configurado, vá ao passo 8. Para simular, não é preciso fazer login.</p>
           <aside class="oauth-notice">
             <strong>Antes de autorizar, confira o que o Google permite</strong>
             <p>O escopo <code>youtube.force-ssl</code> permite ver, editar e <strong>excluir permanentemente vídeos</strong>, avaliações, comentários e legendas do YouTube. A permissão vai além do chat.</p>
@@ -726,6 +727,7 @@
             </li>
             <li>
               <strong>Indique o arquivo no AAMD</strong>
+              <p>Se estiver na configuração guiada, feche o guia pelo X para acessar as configurações. As etapas anteriores já foram salvas.</p>
               <p>Faça a troca com o bot parado, fora da transmissão. Se estiver substituindo uma integração, use <em>Painel da live → Conta Google → Desconectar / trocar conta</em> antes de mudar o arquivo.</p>
               <p>Em <em>Configurações → Avançado → YouTube e OAuth</em>, cole em <em>OAuth JSON</em> o caminho completo do arquivo, incluindo o nome e a extensão .json, sem aspas. O campo recebe o caminho, nunca o conteúdo do arquivo.</p>
               <p>Se preferir o caminho padrão, salve o arquivo como <code>credentials/google-oauth-client.json</code> dentro da pasta de dados do app instalado ou na raiz do projeto em desenvolvimento. Mantenha esse caminho relativo em <em>OAuth JSON</em>.</p>
@@ -733,7 +735,7 @@
             </li>
             <li>
               <strong>Entre com Google e confira o canal</strong>
-              <p>Em <em>Painel da live → Conta Google</em>, clique em <em>Entrar com Google</em>. No navegador, escolha a conta e o canal que devem publicar as mensagens. Leia as permissões, inclusive a de excluir vídeos. Só continue se aceitar. Volte ao painel e confira o nome do canal conectado.</p>
+              <p>Clique em <em>Entrar com Google</em> na etapa <em>4. Google</em> ou em <em>Painel da live → Conta Google</em>. No navegador, escolha a conta e o canal que devem publicar as mensagens. Leia as permissões, inclusive a de excluir vídeos. Só continue se aceitar. Volte ao painel e confira o nome do canal conectado.</p>
             </li>
             <li>
               <strong>Teste antes de publicar no chat</strong>

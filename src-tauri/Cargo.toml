@@ -1,6 +1,6 @@
 [package]
 name = "aamd"
-version = "0.5.1"
+version = "0.5.2"
 description = "Painel leve para automacoes de chat em lives do YouTube"
 authors = ["AAMD"]
 edition = "2021"
