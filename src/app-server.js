@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { checkUpdate } from "./updates.js";
 import fsp from "node:fs/promises";
 import http from "node:http";
 import { execFile } from "node:child_process";
@@ -17,6 +18,7 @@ const filename = fileURLToPath(import.meta.url);
 const DEFAULT_STATIC_ROOT = path.resolve(path.dirname(filename), "..", "app-ui");
 const HOST = "127.0.0.1";
 const helpUrls = new Set([
+  "https://github.com/GabrielRibeiroADS/AAMD/releases/latest",
   "https://platform.openai.com/api-keys",
   "https://platform.openai.com/settings/organization/billing/overview",
   "https://developers.openai.com/api/docs/pricing",
@@ -128,6 +130,7 @@ export async function createAppServer({
   });
   engine.on("error", () => { /* BotEngine already records the actionable error. */ });
 
+  let updateCheck;
   const busy = () => ["starting", "running", "stopping"].includes(engine.getStatus().status);
   const server = http.createServer(async (request, response) => {
     response.setHeader("X-Content-Type-Options", "nosniff");
@@ -149,6 +152,11 @@ export async function createAppServer({
         sendJson(response, 415, { error: "Envie application/json." }); return;
       }
       switch (route) {
+        case "GET /api/update": {
+          updateCheck ??= checkUpdate();
+          sendJson(response, 200, { version: await updateCheck });
+          return;
+        }
         case "POST /api/openai/test": {
           const { key, model } = await readJsonBody(request);
           if (!["gpt-4o-mini-transcribe", "gpt-4o-transcribe"].includes(model)) throw new Error("Selecione um modelo da lista.");

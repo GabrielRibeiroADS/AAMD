@@ -170,7 +170,7 @@ export async function loadAppConfig(argv = [], { baseDir = process.cwd(), enviro
     verbose: args.verbose ?? toBoolean(env.VERBOSE, false),
     globalCooldownMs: toInteger(
       env.GLOBAL_COOLDOWN_MS ?? rawConfig.globalCooldownMs,
-      20000,
+      3000,
     ),
     messageDedupeMs: toInteger(
       env.MESSAGE_DEDUPE_MS ?? rawConfig.messageDedupeMs,

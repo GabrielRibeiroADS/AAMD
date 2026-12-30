@@ -2,7 +2,7 @@ import { delay } from "./process-utils.js";
 import { youtubeErrorInfo } from "./youtube-errors.js";
 
 export class ChatDispatcher {
-  constructor({ client, dryRun, globalCooldownMs = 20000, messageDedupeMs = 120000,
+  constructor({ client, dryRun, globalCooldownMs = 3000, messageDedupeMs = 120000,
     maxQueueSize = 100, maxQueueAgeMs = 120000, logger = console, onError, onDelivered,
     wait = (ms, signal) => delay(ms, undefined, { signal }) }) {
     Object.assign(this, { client, dryRun, globalCooldownMs, messageDedupeMs,

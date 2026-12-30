@@ -8,7 +8,7 @@ import { validateSettings } from "./config-validation.js";
 
 const DEFAULT_RULES_CONFIG = {
   dryRun: true,
-  globalCooldownMs: 20000,
+  globalCooldownMs: 3000,
   messageDedupeMs: 120000,
   allowMultipleMatchesPerChunk: false,
   transcriptHistorySize: 3,
@@ -125,7 +125,7 @@ function buildEditableSettings(envMap, rawConfig) {
     youtubeOauthPort: toInteger(envMap.YOUTUBE_OAUTH_PORT, 0),
     globalCooldownMs: toInteger(
       envMap.GLOBAL_COOLDOWN_MS,
-      rawConfig.globalCooldownMs ?? 20000,
+      rawConfig.globalCooldownMs ?? 3000,
     ),
     messageDedupeMs: toInteger(
       envMap.MESSAGE_DEDUPE_MS,

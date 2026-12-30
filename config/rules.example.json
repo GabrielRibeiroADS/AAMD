@@ -1,6 +1,6 @@
 {
   "dryRun": true,
-  "globalCooldownMs": 20000,
+  "globalCooldownMs": 3000,
   "messageDedupeMs": 120000,
   "allowMultipleMatchesPerChunk": false,
   "transcriptHistorySize": 3,

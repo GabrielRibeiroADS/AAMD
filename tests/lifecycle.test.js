@@ -7,6 +7,22 @@ import { BotEngine } from "../src/bot-engine.js";
 import { createStdinSource } from "../src/transcript-sources/stdin-source.js";
 
 const logger = { info() {}, warn() {}, error() {} };
+test("fila aguarda o restante dos 3 segundos entre regras distintas", async (t) => {
+  let now = 1000;
+  t.mock.method(Date, "now", () => now);
+  const sent = [];
+  const dispatcher = new ChatDispatcher({
+    logger, dryRun: true,
+    wait: async ms => { now += ms; },
+    onDelivered: item => sent.push([item.message, now]),
+  });
+  dispatcher.enqueue({ message: "like" });
+  await dispatcher.flush();
+  now = 3000;
+  dispatcher.enqueue({ message: "inscreva-se" });
+  await dispatcher.flush();
+  assert.deepEqual(sent, [["like", 1000], ["inscreva-se", 4000]]);
+});
 const config = () => ({ source: "stdin", dryRun: true, verbose: false,
   audio: {}, whisper: {}, youtube: {}, globalCooldownMs: 0, messageDedupeMs: 100,
   transcriptHistorySize: 1, commands: {}, rules: [{ id: "one", enabled: true,

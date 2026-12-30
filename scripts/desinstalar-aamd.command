@@ -30,10 +30,10 @@ case "$system-$action" in
     [[ $(dpkg-query -L aamd | grep -Fx '/usr/lib/AAMD/backend/src/app-server.js') ]] || fail "O pacote não corresponde ao AAMD."
     target="pacote aamd" ;;
   Linux-2)
-    echo "Cole o caminho completo do arquivo AAMD_0.5.0_amd64.AppImage, sem aspas."
+    echo "Cole o caminho completo do arquivo AAMD_0.5.1_amd64.AppImage, sem aspas."
     IFS= read -r target
-    [[ $target == /*/AAMD_0.5.0_amd64.AppImage && -f $target && ! -L $target ]] || fail "AppImage não reconhecido."
-    [[ $(sha256sum -- "$target" | cut -d' ' -f1) == 635feacf59991c3ccd16269dbe5372c1d9d9b832515afd96116d47c47fc4e8f0 ]] || fail "O arquivo não corresponde ao AAMD 0.5.0."
+    [[ $target == /*/AAMD_0.5.1_amd64.AppImage && -f $target && ! -L $target ]] || fail "AppImage não reconhecido."
+    [[ $(sha256sum -- "$target" | cut -d' ' -f1) == 66e7e9393cbb8892754d84956e485ec9dd495d05880ab11d16305e961cd84cc2 ]] || fail "O arquivo não corresponde ao AAMD 0.5.1."
     command -v gio >/dev/null || fail "Sem acesso à lixeira. Use a opção 3 e mova o AppImage manualmente." ;;
   Darwin-1)
     target=/Applications/AAMD.app

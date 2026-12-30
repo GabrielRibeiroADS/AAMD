@@ -460,7 +460,7 @@ function collectSettings() {
     youtubeClientSecretPath: data.get("youtubeClientSecretPath"),
     youtubeTokenPath: data.get("youtubeTokenPath"),
     youtubeOauthPort: Number(data.get("youtubeOauthPort") || 0),
-    globalCooldownMs: Number(data.get("globalCooldownMs") || 20000),
+    globalCooldownMs: Number(data.get("globalCooldownMs") || 3000),
     messageDedupeMs: Number(data.get("messageDedupeMs") || 120000),
     allowMultipleMatches: data.get("allowMultipleMatches") === "true",
     transcriptHistorySize: Number(data.get("transcriptHistorySize") || 3),
@@ -980,6 +980,23 @@ async function bootstrap() {
     saveConfig, loadDevices, startOauth, setOauthStatus, showFeedback });
   connectEvents();
   await setupGuide.bootstrap();
+  void showAvailableUpdate().catch(() => {});
+}
+
+async function showAvailableUpdate() {
+  const { version } = await api("/api/update");
+  if (!version) return;
+  const notice = document.querySelector("#updateNotice");
+  notice.querySelector("strong").textContent = "AAMD " + version + " disponível";
+  notice.querySelector("button").onclick = () => notice.classList.add("hidden");
+  notice.querySelector("a").onclick = async event => {
+    if (window.__LIVE_TRIGGER_DESK_RUNTIME__ !== "tauri") return;
+    event.preventDefault();
+    const href = event.currentTarget.href;
+    const opened = await api("/api/help/open", { method: "POST", body: JSON.stringify({ href }) }).catch(() => null);
+    if (!opened) notice.querySelector("p").textContent = "Abra no navegador para baixar a atualização " + href;
+  };
+  notice.classList.remove("hidden");
 }
 
 bootstrap().catch((error) => {
