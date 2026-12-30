@@ -1,25 +1,33 @@
 {
   "name": "youtube-live-keyword-bot",
-  "version": "0.1.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
-  "main": "electron/main.js",
   "scripts": {
     "start": "node src/index.js",
     "app": "node src/app-server.js",
-    "desktop": "electron .",
+    "desktop": "tauri dev",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
+    "build:linux": "node scripts/build-linux.mjs",
+    "build:macos": "bash scripts/build-macos.sh",
     "start:stdin": "node src/index.js --source=stdin",
     "start:live": "node src/index.js --source=ffmpeg-whispercpp",
     "start:live:local": "node src/index.js --source=ffmpeg-whispercpp",
     "start:live:lowlatency": "node src/index.js --source=ffmpeg-whispercpp-live",
     "start:live:openai": "node src/index.js --source=ffmpeg-openai",
     "list-audio-devices": "node src/list-audio-devices.js",
-    "check": "node --check src/index.js && node --check src/app-server.js && node --check src/app-config-store.js && node --check src/audio-activity.js && node --check src/audio-input.js && node --check src/audio-devices.js && node --check src/bot-engine.js && node --check src/config.js && node --check src/text.js && node --check src/rules.js && node --check src/chat-dispatcher.js && node --check src/youtube-chat.js && node --check src/list-audio-devices.js && node --check src/transcript-sources/stdin-source.js && node --check src/transcript-sources/ffmpeg-openai-source.js && node --check src/transcript-sources/ffmpeg-whispercpp-source.js && node --check src/transcript-sources/ffmpeg-whispercpp-live-source.js && node --check src/wav.js && node --check src/app-server.js && node --check electron/main.js && node --check electron/preload.js && node --check app-ui/app.js"
+    "check": "node scripts/check.mjs",
+    "test": "node --test tests/*.test.js",
+    "setup:audio": "node scripts/prepare-audio-tools.mjs",
+    "test:whisper": "node scripts/smoke-whisper.mjs",
+    "test:package": "node scripts/smoke-package.mjs"
   },
   "dependencies": {
     "googleapis": "^159.0.0"
   },
   "devDependencies": {
-    "electron": "^37.2.0"
+    "@tauri-apps/cli": "^2.11.4"
   }
 }

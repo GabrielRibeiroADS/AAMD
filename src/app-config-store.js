@@ -3,6 +3,8 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 
 import { getDefaultAudioInputFormat } from "./audio-input.js";
+import { atomicWrite } from "./atomic-file.js";
+import { validateSettings } from "./config-validation.js";
 
 const DEFAULT_RULES_CONFIG = {
   dryRun: true,
@@ -16,6 +18,7 @@ const DEFAULT_RULES_CONFIG = {
 
 const EDITABLE_ENV_KEYS = {
   TRANSCRIPT_SOURCE: "transcriptSource",
+  OPENAI_TRANSCRIPTION_MODEL: "openaiModel",
   DRY_RUN: "dryRun",
   VERBOSE: "verbose",
   YOUTUBE_CLIENT_SECRET_PATH: "youtubeClientSecretPath",
@@ -39,6 +42,9 @@ const EDITABLE_ENV_KEYS = {
   AUDIO_LIVE_MAX_BUFFER_MS: "audioLiveMaxBufferMs",
   AUDIO_LIVE_DUPLICATE_WINDOW_MS: "audioLiveDuplicateWindowMs",
   WHISPER_CLI_PATH: "whisperCliPath",
+  WHISPER_SERVER_PATH: "whisperServerPath",
+  WHISPER_ENGINE: "whisperEngine",
+  FFMPEG_PATH: "ffmpegPath",
   WHISPER_MODEL_PATH: "whisperModelPath",
   WHISPER_THREADS: "whisperThreads",
   WHISPER_LANGUAGE: "whisperLanguage",
@@ -63,7 +69,8 @@ function parseEnvFile(content) {
     }
 
     const key = trimmed.slice(0, separatorIndex).trim();
-    const value = trimmed.slice(separatorIndex + 1).trim();
+    let value = trimmed.slice(separatorIndex + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
     map[key] = value;
   }
 
@@ -108,13 +115,14 @@ function stringifyEnvValue(value) {
 function buildEditableSettings(envMap, rawConfig) {
   return {
     transcriptSource: envMap.TRANSCRIPT_SOURCE ?? rawConfig.source ?? "ffmpeg-whispercpp",
+    openaiModel: envMap.OPENAI_TRANSCRIPTION_MODEL || "gpt-4o-mini-transcribe",
     dryRun: toBoolean(envMap.DRY_RUN, rawConfig.dryRun ?? true),
     verbose: toBoolean(envMap.VERBOSE, false),
     youtubeClientSecretPath:
       envMap.YOUTUBE_CLIENT_SECRET_PATH ?? "credentials/google-oauth-client.json",
     youtubeTokenPath:
       envMap.YOUTUBE_TOKEN_PATH ?? "credentials/google-token.json",
-    youtubeOauthPort: toInteger(envMap.YOUTUBE_OAUTH_PORT, 8787),
+    youtubeOauthPort: toInteger(envMap.YOUTUBE_OAUTH_PORT, 0),
     globalCooldownMs: toInteger(
       envMap.GLOBAL_COOLDOWN_MS,
       rawConfig.globalCooldownMs ?? 20000,
@@ -153,7 +161,11 @@ function buildEditableSettings(envMap, rawConfig) {
       2500,
     ),
     whisperCliPath: envMap.WHISPER_CLI_PATH ?? "whisper-cli",
-    whisperModelPath: envMap.WHISPER_MODEL_PATH ?? "models/ggml-base.bin",
+    whisperServerPath: envMap.WHISPER_SERVER_PATH ?? "",
+    whisperEngine: envMap.WHISPER_ENGINE ?? "server",
+    ffmpegPath: envMap.FFMPEG_PATH ?? "ffmpeg",
+    whisperModelPath:
+      envMap.WHISPER_MODEL_PATH ?? "models/ggml-large-v3-turbo-q5_0.bin",
     whisperThreads: toInteger(envMap.WHISPER_THREADS, 8),
     whisperLanguage: envMap.WHISPER_LANGUAGE ?? "pt",
     whisperUseGpu: toBoolean(envMap.WHISPER_USE_GPU, false),
@@ -165,6 +177,7 @@ function buildEditableSettings(envMap, rawConfig) {
 function buildEnvValues(settings) {
   return {
     TRANSCRIPT_SOURCE: settings.transcriptSource,
+    OPENAI_TRANSCRIPTION_MODEL: settings.openaiModel,
     DRY_RUN: settings.dryRun,
     VERBOSE: settings.verbose,
     YOUTUBE_CLIENT_SECRET_PATH: settings.youtubeClientSecretPath,
@@ -188,6 +201,9 @@ function buildEnvValues(settings) {
     AUDIO_LIVE_MAX_BUFFER_MS: settings.audioLiveMaxBufferMs,
     AUDIO_LIVE_DUPLICATE_WINDOW_MS: settings.audioLiveDuplicateWindowMs,
     WHISPER_CLI_PATH: settings.whisperCliPath,
+    WHISPER_SERVER_PATH: settings.whisperServerPath,
+    WHISPER_ENGINE: settings.whisperEngine,
+    FFMPEG_PATH: settings.ffmpegPath,
     WHISPER_MODEL_PATH: settings.whisperModelPath,
     WHISPER_THREADS: settings.whisperThreads,
     WHISPER_LANGUAGE: settings.whisperLanguage,
@@ -249,7 +265,7 @@ async function writeEnvMap(envPath, updates) {
     return !(line === "" && lines[index + 1] === "");
   });
 
-  await fsp.writeFile(envPath, `${normalized.join("\n").trimEnd()}\n`);
+  await atomicWrite(envPath, `${normalized.join("\n").trimEnd()}\n`);
 }
 
 function normalizeRule(rule, index) {
@@ -310,7 +326,7 @@ export async function writeEditableConfig(
     ? payload.rules.map(normalizeRule)
     : current.rules;
 
-  await writeEnvMap(envPath, buildEnvValues(settings));
+  validateSettings(settings, rules);
 
   const existingRaw = fs.existsSync(rulesPath)
     ? JSON.parse(await fsp.readFile(rulesPath, "utf8"))
@@ -324,7 +340,10 @@ export async function writeEditableConfig(
   existingRaw.transcriptHistorySize = settings.transcriptHistorySize;
   existingRaw.rules = rules;
 
-  await fsp.writeFile(rulesPath, `${JSON.stringify(existingRaw, null, 2)}\n`);
+  // Keep the last version of the rules recoverable. Secrets are not exported here.
+  if (fs.existsSync(rulesPath)) await fsp.copyFile(rulesPath, `${rulesPath}.bak`);
+  await atomicWrite(rulesPath, `${JSON.stringify(existingRaw, null, 2)}\n`);
+  await writeEnvMap(envPath, buildEnvValues(settings));
   return readEditableConfig(baseDir);
 }
 

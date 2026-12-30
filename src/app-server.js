@@ -1,405 +1,352 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import http from "node:http";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-
 import { listAudioDevices } from "./audio-devices.js";
 import { BotEngine } from "./bot-engine.js";
 import { readEditableConfig, writeEditableConfig } from "./app-config-store.js";
+import { WhisperModelManager } from "./whisper-models.js";
+import { OAuthCoordinator } from "./oauth-coordinator.js";
+import { checkReadiness, testAudio } from "./readiness.js";
+import { readSetupState, writeSetupState } from "./setup-state.js";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const DEFAULT_STATIC_ROOT = path.resolve(__dirname, "..", "app-ui");
-const MAX_LOG_ENTRIES = 400;
-const MAX_TRANSCRIPTS = 80;
-const DEFAULT_HOST = "127.0.0.1";
+const filename = fileURLToPath(import.meta.url);
+const DEFAULT_STATIC_ROOT = path.resolve(path.dirname(filename), "..", "app-ui");
+const HOST = "127.0.0.1";
+const helpUrls = new Set([
+  "https://platform.openai.com/api-keys",
+  "https://platform.openai.com/settings/organization/billing/overview",
+  "https://developers.openai.com/api/docs/pricing",
+  "https://console.cloud.google.com/",
+  "https://console.cloud.google.com/projectcreate",
+  "https://console.cloud.google.com/apis/library/youtube.googleapis.com",
+  "https://console.cloud.google.com/auth/branding",
+  "https://console.cloud.google.com/auth/audience",
+  "https://console.cloud.google.com/auth/scopes",
+  "https://developers.google.com/identity/protocols/oauth2/scopes#youtube",
+  "https://console.cloud.google.com/auth/clients",
+  "https://support.google.com/cloud/answer/15549945?hl=pt-BR",
+  "https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification",
+  "https://developers.google.com/youtube/v3/guides/auth/installed-apps",
+  "https://console.cloud.google.com/apis/credentials",
+]);
 
-function getPanelPort(argv) {
-  const portArg = argv.find((arg) => arg.startsWith("--panel-port="));
-  if (!portArg) {
-    return Number.parseInt(process.env.BOT_APP_PORT ?? "3030", 10);
-  }
-
-  const value = Number.parseInt(portArg.split("=")[1], 10);
-  return Number.isFinite(value) ? value : 3030;
+async function openSystemBrowser(url) {
+  const [command, ...args] = process.platform === "win32"
+    ? ["rundll32.exe", "url.dll,FileProtocolHandler", url]
+    : [process.platform === "darwin" ? "open" : "xdg-open", url];
+  await promisify(execFile)(command, args, { windowsHide: true, timeout: 10000 });
 }
 
-function getBotArgv(argv) {
-  return argv.filter((arg) => !arg.startsWith("--panel-port="));
-}
-
-function sendJson(response, statusCode, payload) {
-  response.writeHead(statusCode, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
-  });
+function sendJson(response, status, payload) {
+  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
   response.end(JSON.stringify(payload));
 }
 
-function sendText(
-  response,
-  statusCode,
-  text,
-  contentType = "text/plain; charset=utf-8",
-) {
-  response.writeHead(statusCode, {
-    "Content-Type": contentType,
-    "Cache-Control": "no-store",
-  });
-  response.end(text);
+async function readJsonBody(request) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > 1024 * 1024) throw new Error("Conteudo muito grande.");
+    chunks.push(chunk);
+  }
+  const body = Buffer.concat(chunks).toString("utf8");
+  try { return body.trim() ? JSON.parse(body) : {}; }
+  catch { throw new Error("JSON invalido enviado para a API."); }
 }
 
-function getMimeType(filePath) {
-  if (filePath.endsWith(".html")) {
-    return "text/html; charset=utf-8";
-  }
-  if (filePath.endsWith(".css")) {
-    return "text/css; charset=utf-8";
-  }
-  if (filePath.endsWith(".js")) {
-    return "application/javascript; charset=utf-8";
-  }
-  if (filePath.endsWith(".json")) {
-    return "application/json; charset=utf-8";
-  }
-  return "application/octet-stream";
+function validKey(key) {
+  return typeof key === "string" && /^sk-[a-zA-Z0-9_-]{10,1000}$/.test(key);
 }
 
-function readJsonBody(request) {
-  return new Promise((resolve, reject) => {
-    let body = "";
-
-    request.on("data", (chunk) => {
-      body += chunk.toString();
-      if (body.length > 1024 * 1024) {
-        reject(new Error("Payload muito grande."));
-      }
-    });
-
-    request.on("end", () => {
-      if (!body.trim()) {
-        resolve({});
-        return;
-      }
-
-      try {
-        resolve(JSON.parse(body));
-      } catch {
-        reject(new Error("JSON invalido enviado para a API."));
-      }
-    });
-
-    request.on("error", reject);
-  });
-}
-
-function createEventBus() {
-  const clients = new Set();
-
-  return {
-    add(response) {
-      clients.add(response);
-    },
-    remove(response) {
-      clients.delete(response);
-    },
-    closeAll() {
-      for (const client of clients) {
-        try {
-          client.end();
-        } catch {}
-      }
-      clients.clear();
-    },
-    broadcast(eventName, payload) {
-      const data = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
-      for (const client of clients) {
-        client.write(data);
-      }
-    },
-  };
-}
-
-async function serveStaticFile(staticRoot, requestPath, response) {
-  const normalizedPath = requestPath === "/" ? "/index.html" : requestPath;
-  const targetPath = path.normalize(
-    path.join(staticRoot, normalizedPath.replace(/^\/+/, "")),
-  );
-
-  if (!targetPath.startsWith(staticRoot)) {
-    sendText(response, 403, "Acesso negado.");
-    return;
-  }
-
-  if (!fs.existsSync(targetPath)) {
-    sendText(response, 404, "Arquivo nao encontrado.");
-    return;
-  }
-
-  const content = await fsp.readFile(targetPath);
-  sendText(response, 200, content, getMimeType(targetPath));
+async function serveStatic(root, pathname, response) {
+  const target = path.resolve(root, "." + (pathname === "/" ? "/index.html" : decodeURIComponent(pathname)));
+  const relative = path.relative(root, target);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) { response.writeHead(403).end(); return; }
+  const type = { ".html": "text/html", ".css": "text/css", ".js": "application/javascript", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(target)];
+  if (!type || !fs.existsSync(target) || !fs.statSync(target).isFile()) { response.writeHead(404).end(); return; }
+  response.writeHead(200, { "Content-Type": type + "; charset=utf-8", "Cache-Control": "no-store" });
+  response.end(await fsp.readFile(target));
 }
 
 export async function createAppServer({
-  port = 3030,
-  argv = [],
-  baseDir = process.cwd(),
-  staticRoot = DEFAULT_STATIC_ROOT,
-  onAuthUrl,
+  port = 3030, argv = [], baseDir = process.cwd(), staticRoot = DEFAULT_STATIC_ROOT, allowPortFallback = true,
+  onAuthUrl, engine = new BotEngine({ argv: argv.filter(arg => !arg.startsWith("--panel-port=")), baseDir, interactive: false }),
+  oauthFactory = options => new OAuthCoordinator(options),
+  openHelpLink = openSystemBrowser,
+  modelFetch = fetch,
 } = {}) {
-  const engine = new BotEngine({
-    argv: getBotArgv(argv),
-  });
-  const events = createEventBus();
+  const lifetime = new AbortController();
+  const clients = new Set();
   const logs = [];
   const transcripts = [];
   let lastAuthUrl = null;
+  let closing = null;
+  let audioTest = null;
+  let configWrite = Promise.resolve();
 
+  function broadcast(event, payload) {
+    for (const client of clients) {
+      if (!client.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`)) client.destroy();
+    }
+  }
   function pushLog(entry) {
     logs.push(entry);
-    while (logs.length > MAX_LOG_ENTRIES) {
-      logs.shift();
-    }
-    events.broadcast("log", entry);
+    if (logs.length > 400) logs.shift();
+    broadcast("log", entry);
   }
-
-  function pushSystemLog(level, message) {
-    pushLog({
-      timestamp: new Date().toISOString(),
-      level,
-      message,
-    });
-  }
-
-  engine.on("log", (entry) => {
-    pushLog(entry);
+  const logger = Object.fromEntries(["info", "warn", "error"].map(level => [level, message =>
+    pushLog({ timestamp: new Date().toISOString(), level, message })]));
+  const oauth = oauthFactory({ baseDir, logger,
+    onStatus: status => { lastAuthUrl = status.authUrl ?? null; broadcast("oauth-status", status); },
+    onAuthUrl: url => { lastAuthUrl = url; onAuthUrl?.(url); broadcast("auth-url", { url }); },
+  });
+  const modelManager = new WhisperModelManager({ baseDir,
+    onProgress: payload => broadcast("model-download", payload),
+    logger: (level, message) => logger[level]?.(message),
   });
 
-  engine.on("status", (status) => {
-    events.broadcast("status", status);
+  engine.on("log", pushLog);
+  engine.on("status", status => {
+    if (["stopped", "error"].includes(status.status)) lastAuthUrl = null;
+    broadcast("status", status);
   });
-
-  engine.on("transcript", (payload) => {
+  engine.on("transcript", payload => {
     transcripts.unshift(payload);
-    while (transcripts.length > MAX_TRANSCRIPTS) {
-      transcripts.pop();
-    }
-    events.broadcast("transcript", payload);
+    if (transcripts.length > 80) transcripts.pop();
+    broadcast("transcript", payload);
   });
-
-  engine.on("activity", (payload) => {
-    events.broadcast("activity", payload);
-  });
-
-  engine.on("trigger", (payload) => {
-    events.broadcast("trigger", payload);
-  });
-
-  engine.on("auth-url", (payload) => {
+  for (const event of ["activity", "trigger"]) engine.on(event, payload => broadcast(event, payload));
+  engine.on("auth-url", payload => {
     lastAuthUrl = payload.url;
     onAuthUrl?.(payload.url);
-    events.broadcast("auth-url", payload);
+    broadcast("auth-url", payload);
   });
+  engine.on("error", () => { /* BotEngine already records the actionable error. */ });
 
-  engine.on("error", (error) => {
-    pushSystemLog("error", `[fatal] ${error.message}`);
-  });
-
+  const busy = () => ["starting", "running", "stopping"].includes(engine.getStatus().status);
   const server = http.createServer(async (request, response) => {
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    response.setHeader("Referrer-Policy", "no-referrer");
+    response.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     try {
-      const requestUrl = new URL(
-        request.url ?? "/",
-        `http://${request.headers.host ?? `127.0.0.1:${port}`}`,
-      );
-
-      if (request.method === "GET" && requestUrl.pathname === "/api/status") {
-        sendJson(response, 200, {
-          status: engine.getStatus(),
-          authUrl: lastAuthUrl,
-        });
-        return;
+      const listeningPort = server.address()?.port;
+      const host = request.headers.host;
+      const origin = `http://${host}`;
+      if (![`127.0.0.1:${listeningPort}`, `localhost:${listeningPort}`].includes(host)
+          || (request.headers.origin && request.headers.origin !== origin)
+          || request.headers["sec-fetch-site"] === "cross-site") {
+        sendJson(response, 403, { error: "Acesso permitido apenas pelo painel local." }); return;
       }
-
-      if (request.method === "GET" && requestUrl.pathname === "/api/logs") {
-        sendJson(response, 200, {
-          logs,
-        });
-        return;
+      if (lifetime.signal.aborted) { sendJson(response, 503, { error: "Aplicativo encerrando." }); return; }
+      const url = new URL(request.url ?? "/", origin);
+      const route = `${request.method} ${url.pathname}`;
+      if (["POST", "PUT", "DELETE"].includes(request.method) && !request.headers["content-type"]?.startsWith("application/json")) {
+        sendJson(response, 415, { error: "Envie application/json." }); return;
       }
-
-      if (request.method === "GET" && requestUrl.pathname === "/api/transcripts") {
-        sendJson(response, 200, {
-          transcripts,
-        });
-        return;
-      }
-
-      if (request.method === "GET" && requestUrl.pathname === "/api/config") {
-        const config = await readEditableConfig(baseDir);
-        sendJson(response, 200, config);
-        return;
-      }
-
-      if (request.method === "PUT" && requestUrl.pathname === "/api/config") {
-        const payload = await readJsonBody(request);
-        const savedConfig = await writeEditableConfig(payload, baseDir);
-        sendJson(response, 200, {
-          config: savedConfig,
-          restartRequired: engine.getStatus().running,
-        });
-        return;
-      }
-
-      if (request.method === "GET" && requestUrl.pathname === "/api/audio-devices") {
-        const result = await listAudioDevices();
-        sendJson(response, 200, result);
-        return;
-      }
-
-      if (request.method === "POST" && requestUrl.pathname === "/api/start") {
-        const status = await engine.start();
-        sendJson(response, 200, {
-          ok: true,
-          status,
-        });
-        return;
-      }
-
-      if (request.method === "POST" && requestUrl.pathname === "/api/stop") {
-        const status = await engine.stop();
-        sendJson(response, 200, {
-          ok: true,
-          status,
-        });
-        return;
-      }
-
-      if (request.method === "POST" && requestUrl.pathname === "/api/oauth/reset") {
-        const config = await readEditableConfig(baseDir);
-        const tokenPath = path.resolve(baseDir, config.settings.youtubeTokenPath);
-
-        if (fs.existsSync(tokenPath)) {
-          await fsp.unlink(tokenPath);
+      switch (route) {
+        case "POST /api/openai/test": {
+          const { key, model } = await readJsonBody(request);
+          if (!["gpt-4o-mini-transcribe", "gpt-4o-transcribe"].includes(model)) throw new Error("Selecione um modelo da lista.");
+          if (!validKey(key)) throw new Error("Cole sua chave de API da OpenAI.");
+          const result = await modelFetch("https://api.openai.com/v1/models/" + model, {
+            headers: { Authorization: "Bearer " + key }, redirect: "error",
+            signal: AbortSignal.timeout(12000),
+          }).catch(() => null);
+          if (!result?.ok) throw new Error(result?.status === 401 ? "Chave recusada pela OpenAI." :
+            "Não foi possível consultar o modelo. Confira a conexão e as permissões da chave para leitura de modelos.");
+          sendJson(response, 200, { ok: true });
+          return;
         }
-
-        lastAuthUrl = null;
-        sendJson(response, 200, {
-          ok: true,
-          tokenPath,
-        });
-        return;
+        case "POST /api/help/open": {
+          const { href } = await readJsonBody(request);
+          if (!helpUrls.has(href)) throw new Error("Link de ajuda inválido.");
+          await openHelpLink(href);
+          sendJson(response, 200, { ok: true });
+          return;
+        }
+        case "GET /api/status": sendJson(response, 200, { status: engine.getStatus(), authUrl: lastAuthUrl }); return;
+        case "GET /api/logs": sendJson(response, 200, { logs }); return;
+        case "GET /api/transcripts": sendJson(response, 200, { transcripts }); return;
+        case "GET /api/config": sendJson(response, 200, await readEditableConfig(baseDir)); return;
+        case "GET /api/setup": sendJson(response, 200, await readSetupState(baseDir)); return;
+        case "POST /api/setup": {
+          if (busy() || oauth.run || audioTest) { sendJson(response, 409, { error: "Pare o bot e conclua os testes ou o login antes de finalizar o guia." }); return; }
+          const { action } = await readJsonBody(request);
+          const statuses = { begin: "in-progress", dismiss: "dismissed", complete: "complete" };
+          if (!Object.hasOwn(statuses, action)) throw new Error("Acao do guia invalida.");
+          // Serialize the final check with config saves; completion never starts the bot.
+          const next = configWrite.then(async () => {
+            if (action === "complete") {
+              const config = await readEditableConfig(baseDir);
+              if (!config.settings.dryRun) throw new Error("Conclua o guia em So simular. O envio real e ativado depois, por voce.");
+              const readiness = await checkReadiness(baseDir, { signal: lifetime.signal });
+              if (!readiness.ready) { sendJson(response, 409, { error: "Ainda ha itens para preparar.", readiness }); return; }
+            }
+            sendJson(response, 200, await writeSetupState(baseDir, statuses[action]));
+          });
+          configWrite = next.catch(() => {});
+          await next; return;
+        }
+        case "GET /api/oauth/status": sendJson(response, 200, oauth.status()); return;
+        case "POST /api/oauth/start":
+        case "POST /api/oauth/verify": {
+          if (busy()) { sendJson(response, 409, { error: "Pare o bot antes de alterar ou verificar a conta." }); return; }
+          const payload = await readJsonBody(request);
+          sendJson(response, 202, oauth.start({ reconnect: payload.reconnect === true, verify: route.endsWith("/verify") })); return;
+        }
+        case "POST /api/oauth/cancel": sendJson(response, 200, await oauth.cancel()); return;
+        case "POST /api/oauth/reset":
+          await engine.stop();
+          sendJson(response, 200, { ok: true, ...(await oauth.reset()) }); return;
+        case "GET /api/whisper-models": {
+          const config = await readEditableConfig(baseDir);
+          sendJson(response, 200, { models: modelManager.list(config.settings.whisperModelPath) }); return;
+        }
+        case "POST /api/whisper-models/download": {
+          const payload = await readJsonBody(request);
+          sendJson(response, 202, { download: modelManager.start(String(payload.modelId ?? "")) }); return;
+        }
+        case "POST /api/whisper-models/cancel": {
+          const payload = await readJsonBody(request);
+          await modelManager.cancel(String(payload.modelId ?? ""));
+          sendJson(response, 200, { ok: true }); return;
+        }
+        case "PUT /api/config": {
+          if (oauth.run) { sendJson(response, 409, { error: "Conclua ou cancele o login antes de salvar." }); return; }
+          const payload = await readJsonBody(request);
+          const next = configWrite.then(() => writeEditableConfig(payload, baseDir));
+          configWrite = next.catch(() => {});
+          sendJson(response, 200, { config: await next, restartRequired: busy() }); return;
+        }
+        case "GET /api/audio-devices":
+          sendJson(response, 200, await listAudioDevices(process.platform, { baseDir, signal: lifetime.signal })); return;
+        case "POST /api/readiness":
+          await configWrite;
+          sendJson(response, 200, await checkReadiness(baseDir, { signal: lifetime.signal, sessionKey: validKey((await readJsonBody(request)).openaiKey) })); return;
+        case "POST /api/audio-test":
+          if (busy() || audioTest) { sendJson(response, 409, { error: "Pare o bot e aguarde o teste atual antes de testar o audio." }); return; }
+          audioTest = testAudio(baseDir, { signal: lifetime.signal }).finally(() => { audioTest = null; });
+          sendJson(response, 200, await audioTest); return;
+        case "POST /api/test-text": {
+          const payload = await readJsonBody(request);
+          sendJson(response, 200, { status: engine.submitText(payload.text) }); return;
+        }
+        case "POST /api/start":
+          if (oauth.run || audioTest) { sendJson(response, 409, { error: "Conclua o login ou teste de audio antes de iniciar." }); return; }
+          await configWrite;
+          try {
+            const { openaiKey } = await readJsonBody(request);
+            if (openaiKey && !validKey(openaiKey)) throw new Error("Confira a chave em Configurações → Avançado → OpenAI.");
+            sendJson(response, 200, { ok: true, status: await engine.start({ openaiKey }) });
+          } catch (error) {
+            const status = engine.getStatus();
+            if (!status.lastError) throw error;
+            sendJson(response, 400, { error: status.lastError, status });
+          }
+          return;
+        case "POST /api/stop": sendJson(response, 200, { ok: true, status: await engine.stop() }); return;
+        case "GET /api/export/config": {
+          const config = await readEditableConfig(baseDir);
+          const settings = { ...config.settings, dryRun: true };
+          delete settings.youtubeTokenPath;
+          delete settings.youtubeClientSecretPath;
+          sendJson(response, 200, { format: "live-trigger-desk-config", version: 1, settings, rules: config.rules }); return;
+        }
+        case "GET /api/export/logs":
+          sendJson(response, 200, { exportedAt: new Date().toISOString(), status: engine.getStatus(), logs: logs.map(entry => ({
+            ...entry, message: String(entry.message).replace(/(access_token|refresh_token|id_token|client_secret|code)=([^&\s]+)/gi, "$1=[redigido]"),
+          })) }); return;
+        case "GET /api/events":
+          response.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive" });
+          response.write(`event: status\ndata: ${JSON.stringify(engine.getStatus())}\n\n`);
+          response.write(`event: snapshot\ndata: ${JSON.stringify({ logs, transcripts, authUrl: lastAuthUrl, oauth: oauth.status() })}\n\n`);
+          clients.add(response);
+          request.on("close", () => clients.delete(response));
+          return;
+        default:
+          if (request.method !== "GET" || url.pathname.startsWith("/api/")) { sendJson(response, 404, { error: "Rota nao encontrada." }); return; }
+          await serveStatic(staticRoot, url.pathname, response);
       }
-
-      if (request.method === "GET" && requestUrl.pathname === "/api/events") {
-        response.writeHead(200, {
-          "Content-Type": "text/event-stream; charset=utf-8",
-          "Cache-Control": "no-cache, no-transform",
-          Connection: "keep-alive",
-        });
-
-        response.write(
-          `event: status\ndata: ${JSON.stringify(engine.getStatus())}\n\n`,
-        );
-        response.write(
-          `event: snapshot\ndata: ${JSON.stringify({ logs, authUrl: lastAuthUrl })}\n\n`,
-        );
-
-        events.add(response);
-
-        request.on("close", () => {
-          events.remove(response);
-        });
-        return;
-      }
-
-      await serveStaticFile(staticRoot, requestUrl.pathname, response);
     } catch (error) {
-      sendJson(response, 500, {
-        error: error.message,
-      });
+      if (!response.headersSent) sendJson(response, 400, { error: error.message });
+      else response.end();
     }
   });
-
-  const actualPort = await listenOnAvailablePort(server, port);
-  if (actualPort !== port) {
-    pushSystemLog(
-      "warn",
-      `[app] porta ${port} ocupada, usando http://${DEFAULT_HOST}:${actualPort}`,
-    );
-  }
-
-  pushSystemLog("info", `[app] painel local iniciado em http://${DEFAULT_HOST}:${actualPort}`);
-
-  return {
-    engine,
-    server,
-    getUrl() {
-      return `http://${DEFAULT_HOST}:${actualPort}`;
-    },
-    async close() {
-      try {
-        await engine.stop();
-      } catch {}
-
-      events.closeAll();
-
-      await new Promise((resolve) => {
-        server.close(() => resolve());
-      });
+  server.requestTimeout = 20000;
+  server.headersTimeout = 15000;
+  const actualPort = await listenOnAvailablePort(server, port, allowPortFallback);
+  logger.info(`[app] painel local iniciado em http://${HOST}:${actualPort}`);
+  return { engine, server, oauth, getUrl: () => `http://${HOST}:${actualPort}`,
+    close() {
+      if (closing) return closing;
+      lifetime.abort();
+      closing = (async () => {
+        await Promise.allSettled([engine.stop(), oauth.close(), modelManager.close(), audioTest, configWrite]);
+        for (const client of clients) client.end();
+        clients.clear();
+        await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+      })();
+      return closing;
     },
   };
 }
 
-function listenOnce(server, port) {
-  return new Promise((resolve, reject) => {
-    const onError = (error) => {
-      server.off("listening", onListening);
-      reject(error);
-    };
-
-    const onListening = () => {
-      server.off("error", onError);
-      resolve(port);
-    };
-
-    server.once("error", onError);
-    server.once("listening", onListening);
-    server.listen(port, DEFAULT_HOST);
-  });
-}
-
-async function listenOnAvailablePort(server, preferredPort, maxAttempts = 20) {
-  let candidatePort = preferredPort;
-
-  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+async function listenOnAvailablePort(server, preferredPort, allowPortFallback) {
+  for (let attempt = 0; attempt < (allowPortFallback ? 20 : 1); attempt++) {
     try {
-      return await listenOnce(server, candidatePort);
+      return await new Promise((resolve, reject) => {
+        const error = reason => { server.off("listening", ready); reject(reason); };
+        const ready = () => { server.off("error", error); resolve(server.address().port); };
+        server.once("error", error);
+        server.once("listening", ready);
+        server.listen(preferredPort + attempt, HOST);
+      });
     } catch (error) {
-      if (error.code !== "EADDRINUSE") {
-        throw error;
-      }
-
-      candidatePort += 1;
+      if (error.code !== "EADDRINUSE") throw error;
+      if (!allowPortFallback) throw new Error(`A porta local ${preferredPort} ja esta em uso. Reabra o aplicativo para escolher outra porta.`, { cause: error });
     }
   }
-
-  throw new Error(
-    `Nao foi possivel encontrar uma porta livre a partir de ${preferredPort}.`,
-  );
+  throw new Error("Nao foi possivel encontrar uma porta local livre.");
 }
 
 async function main() {
-  const port = getPanelPort(process.argv.slice(2));
-  await createAppServer({
-    port,
-    argv: process.argv.slice(2),
-    baseDir: process.cwd(),
-  });
+  const startedAt = performance.now();
+  console.log(`[boot] iniciando backend local (Node ${process.version}).`);
+  const argv = process.argv.slice(2);
+  const argument = argv.find(arg => arg.startsWith("--panel-port="))?.split("=")[1];
+  const port = Number(argument ?? process.env.BOT_APP_PORT ?? 3030);
+  // Tauri waits on the port it selected. Silently changing ports would leave it
+  // waiting for a backend that is already running at a different address.
+  const app = await createAppServer({ port, argv, allowPortFallback: process.env.BOT_DESKTOP_RUNTIME !== "tauri" });
+  console.log(`[boot] painel pronto em ${app.getUrl()} (${Math.round(performance.now() - startedAt)} ms).`);
+  let exiting = false;
+  const shutdown = async () => {
+    if (exiting) return;
+    exiting = true;
+    await app.close();
+    process.exit(0);
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+  if (process.env.BOT_DESKTOP_RUNTIME === "tauri") {
+    process.stdin.resume();
+    process.stdin.on("data", chunk => { if (chunk.toString().includes("shutdown")) void shutdown(); });
+    process.stdin.once("end", shutdown);
+  }
+  const parentPid = Number(process.env.BOT_DESKTOP_PARENT_PID);
+  if (parentPid > 0) {
+    const timer = setInterval(() => {
+      try { process.kill(parentPid, 0); } catch { void shutdown(); }
+    }, 1000);
+    timer.unref();
+  }
 }
 
-main().catch((error) => {
-  console.error("[fatal] falha ao iniciar o painel local.");
-  console.error(error.stack ?? error.message);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(filename)) {
+  main().catch(error => { console.error("[fatal]", error.stack ?? error.message); process.exit(1); });
+}

@@ -3,326 +3,761 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Live Trigger Desk</title>
+    <title>AAMD — All Admins Must Die</title>
+    <link rel="icon" href="/a-amd.png" type="image/png" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
-  <body>
-    <div class="backdrop"></div>
+  <body data-config-mode="simple">
+    <aside class="sidebar">
+      <div class="brand"><img src="/a-amd.png" alt="AAMD — All Admins Must Die" /></div>
+      <nav aria-label="Menu principal">
+        <button data-page="live" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Painel da live</button>
+        <button data-page="rules"><svg viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg>Regras</button>
+        <button data-page="settings"><svg viewBox="0 0 24 24"><path d="M3 7h4m6 0h8M3 17h9m6 0h3"/><circle cx="10" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>Configurações</button>
+        <button data-page="logs"><svg viewBox="0 0 24 24"><path d="M5 2h10l4 4v16H5zM9 9h6m-6 4h6m-6 4h4"/></svg>Registros</button>
+      </nav>
+      <div class="support">
+        <button id="setupButton" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="m3 18 13-13 3 3L6 21zM12 9l3 3M5 3v6M2 6h6m11 8v6m-3-3h6"/></svg>Configuração guiada</button>
+        <button id="helpButton" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3l-1 1v1m0 3h.01"/></svg>Como usar</button>
+      </div>
+    </aside>
     <main class="shell">
-      <section class="hero">
-        <div>
-          <p class="eyebrow">Painel Local</p>
-          <h1>Live Trigger Desk</h1>
-          <p class="hero-copy">
-            Controle o bot da live sem terminal: inicie, acompanhe a
-            transcrição, ajuste regras e gerencie o login do YouTube em um só
-            lugar.
-          </p>
+      <header class="toolbar">
+        <h1 tabindex="-1">Painel da live</h1>
+        <div class="inline-actions">
+          <button id="exportConfigButton" class="ghost small advanced-only" hidden>Exportar configuração</button>
+          <button id="saveConfigButton" class="primary" hidden>Salvar alterações</button>
         </div>
-        <div class="hero-actions">
-          <button id="startButton" class="primary">Iniciar Bot</button>
-          <button id="stopButton" class="secondary">Parar Bot</button>
-          <button id="resetOauthButton" class="ghost">Trocar Conta Google</button>
+      </header>
+      <p id="appFeedback" class="feedback hidden" role="status" aria-live="polite"></p>
+      <section data-view="live">
+        <article class="console">
+          <svg class="wave" viewBox="0 0 500 140" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <div class="card-header"><h2>Bot da live</h2><span id="statusBadge" class="status-pill idle">Parado</span></div>
+          <p id="statusMode"></p>
+          <button id="startButton" disabled>Iniciar Bot</button>
+          <button id="stopButton" hidden>Parar Bot</button>
+        </article>
+        <p id="statusError" class="feedback error hidden" role="alert"></p>
+        <p id="performanceSummary" class="card-subtitle hidden"></p>
+        <dl class="stats card">
+          <div><dt>Transcrições</dt><dd id="statusTranscripts">0</dd></div>
+          <div><dt>Gatilhos ativados</dt><dd id="statusTriggers">0</dd></div>
+          <div><dt>Silêncios ignorados</dt><dd id="statusSilence">0</dd></div>
+        </dl>
+      <section class="card source-hidden" data-source-section="text">
+        <div class="card-header">
+          <div>
+            <p class="card-title">Teste de gatilhos por texto</p>
+            <p class="card-subtitle">Escolha Teste por texto + Só simular e inicie o bot. Nenhuma mensagem será publicada.</p>
+          </div>
         </div>
+        <form id="textTestForm" class="text-test-form">
+          <label for="testText">Digite uma frase que o bot deve reconhecer</label>
+          <textarea id="testText" maxlength="4000" rows="2" placeholder="Ex.: bot, manda o link do canal" required></textarea>
+          <button id="testTextButton" class="secondary" type="submit" disabled>Testar frase</button>
+          <p id="testTextResult" class="card-subtitle" aria-live="polite"></p>
+        </form>
       </section>
 
-      <section class="status-grid">
-        <article class="card status-card">
-          <div class="card-header">
-            <p class="card-title">Status</p>
-            <span id="statusBadge" class="status-pill idle">Parado</span>
-          </div>
-          <dl class="status-list">
-            <div>
-              <dt>Fonte</dt>
-              <dd id="statusSource">-</dd>
-            </div>
-            <div>
-              <dt>Modo</dt>
-              <dd id="statusMode">-</dd>
-            </div>
-            <div>
-              <dt>Dispositivo</dt>
-              <dd id="statusDevice">-</dd>
-            </div>
-            <div>
-              <dt>Modelo</dt>
-              <dd id="statusModel">-</dd>
-            </div>
-            <div>
-              <dt>Transcrições</dt>
-              <dd id="statusTranscripts">0</dd>
-            </div>
-            <div>
-              <dt>Gatilhos</dt>
-              <dd id="statusTriggers">0</dd>
-            </div>
-            <div>
-              <dt>Silêncios Ignorados</dt>
-              <dd id="statusSilence">0</dd>
-            </div>
-          </dl>
-        </article>
 
-        <article id="authCard" class="card auth-card hidden">
-          <div class="card-header">
-            <p class="card-title">Autorização Pendente</p>
+        <div class="dashboard">
+          <div class="stack">
+      <section class="card preparation-card" aria-labelledby="preparationTitle">
+        <div class="card-header">
+          <div>
+            <p id="preparationTitle" class="card-title">Antes de iniciar</p>
+            <p id="readinessSummary" class="card-subtitle">Confira o áudio, o modelo e as regras.</p>
           </div>
-          <p class="auth-copy">
-            O Google pediu autorização para acessar o chat da live.
-          </p>
+          <button id="checkReadinessButton" class="secondary small" type="button">Verificar preparação</button>
+        </div>
+        <ul id="readinessChecks" class="readiness-checks hidden" aria-live="polite"></ul>
+      </section>
+
+
+            <article class="card feed">
+              <h2>Transcrição ao vivo</h2>
+              <div id="transcriptsList" class="transcript-feed"></div>
+              <div class="empty"><svg viewBox="0 0 48 48"><path d="M4 21v6m7-13v20m7-28v36m7-25v14m7-21v28m7-23v18m6-13v8"/></svg>
+              <strong>Aguardando transcrição</strong><span>As frases reconhecidas aparecerão aqui.</span></div>
+            </article>
+          </div>
+          <div class="stack">
+            <article class="card">
+              <div class="card-header"><h2>Entrada do bot</h2><button class="ghost small" data-page="settings">Editar</button></div>
+              <dl class="details">
+                <div><dt>Fonte</dt><dd id="statusSource">—</dd></div>
+                <div><dt>Dispositivo</dt><dd id="statusDevice">—</dd></div>
+                <div><dt>Modelo</dt><dd id="statusModel">—</dd></div>
+              </dl>
+            </article>
+        <article id="authCard" class="card auth-card">
+          <div class="card-header">
+            <div>
+              <p class="card-title">Conta Google</p>
+
+            </div>
+            <span id="googleStatusBadge" class="status-pill idle">Desconectado</span>
+          </div>
+          <p id="googleStatusCopy" class="auth-copy">Verificando a autorização deste dispositivo...</p>
+          <button id="connectGoogleButton" class="secondary" type="button">Entrar com Google</button>
+          <button id="cancelOauthButton" class="ghost hidden" type="button">Cancelar login</button>
+          <button id="resetOauthButton" class="ghost hidden" type="button">Desconectar / trocar conta</button>
           <a
             id="authLink"
-            class="primary link-button"
+            class="secondary link-button hidden"
             href="#"
             target="_blank"
             rel="noreferrer"
           >
-            Abrir Login do Google
+            Continuar no navegador
           </a>
+        </article>
+
+          </div>
+        </div>
+      </section>
+      <section data-view="settings" hidden>
+        <article class="configuration-card">
+          <p id="configModeDescription" class="card-subtitle"></p>
+          <div class="config-tabs" role="tablist" aria-label="Nível de configuração">
+            <button
+              id="simpleConfigTab"
+              class="config-tab is-active"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="simpleConfigPanel"
+              data-config-tab="simple"
+            >
+              <span>Simples</span>
+
+            </button>
+            <button
+              id="advancedConfigTab"
+              class="config-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="advancedConfigPanel"
+              tabindex="-1"
+              data-config-tab="advanced"
+            >
+              <span>Avançado</span>
+
+            </button>
+          </div>
+
+          <form id="settingsForm">
+            <div
+              id="simpleConfigPanel"
+              class="config-tab-panel"
+              role="tabpanel"
+              aria-labelledby="simpleConfigTab"
+              data-config-panel="simple"
+            >
+
+
+              <section class="settings-section">
+                <div class="settings-section-heading">
+                  <p>Funcionamento</p>
+                  <span>Escolha como o bot escuta e se ele já pode enviar mensagens.</span>
+                </div>
+                <div class="settings-grid">
+                  <label>
+                    <span>Fonte de transcrição</span>
+                    <select name="transcriptSource">
+                      <option value="ffmpeg-whispercpp">Whisper Local</option>
+                      <option value="ffmpeg-whispercpp-live">Whisper Local Baixa Latência</option>
+                      <option value="stdin">Teste por texto</option>
+                      <option value="ffmpeg-openai" hidden disabled>OpenAI ativa · veja Avançado</option>
+                    </select>
+                  </label>
+
+                  <label>
+                    <span>Envio de mensagens</span>
+                    <select name="dryRun">
+                      <option value="true">Só simular</option>
+                      <option value="false">Enviar no chat</option>
+                    </select>
+                  </label>
+                </div>
+                <p class="card-subtitle source-hidden" data-source-section="cloud">OpenAI paga ativa. Insira a chave em Avançado → OpenAI ou volte ao Whisper local.</p>
+              </section>
+
+              <section class="settings-section" data-source-section="audio">
+                <div class="settings-section-heading">
+                  <p>Áudio</p>
+                  <span>Indique qual microfone, cabo virtual ou retorno da live deve ser ouvido.</span>
+                </div>
+                <div class="settings-grid">
+                  <label class="wide">
+                    <span>Dispositivo de áudio</span>
+                    <input name="audioDeviceName" placeholder="Microfone / default / CABLE Output" />
+                  </label>
+
+                  <label class="wide">
+                    <span>Escolher um dispositivo encontrado</span>
+                    <div class="device-picker-row">
+                      <select id="audioDevicePicker">
+                        <option value="">Carregue a lista para escolher</option>
+                      </select>
+                      <button id="loadDevicesButton" class="secondary small" type="button">
+                        Listar dispositivos
+                      </button>
+                    </div>
+                  </label>
+                </div>
+                <div class="audio-test-row">
+                  <button id="testAudioButton" class="secondary small" type="button">Testar áudio por 3 segundos</button>
+                  <meter id="audioLevel" min="0" max="1" value="0" aria-label="Nível do áudio capturado"></meter>
+                </div>
+                <p id="audioTestResult" class="card-subtitle" aria-live="polite">O teste só captura localmente; não transcreve nem salva a gravação.</p>
+              </section>
+
+              <section class="settings-section" data-source-section="local-whisper">
+                <div class="settings-section-heading">
+                  <p>Reconhecimento de voz</p>
+                  <span>Escolha a qualidade desejada; o app baixa e verifica o modelo para você.</span>
+                </div>
+                <div class="settings-grid">
+
+                  <label class="wide">
+                    <span>Modelo Whisper</span>
+                    <select id="whisperModelPicker">
+                      <option value="">Carregando modelos...</option>
+                    </select>
+                  </label>
+
+                  <label>
+                    <span>Idioma</span>
+                    <input name="whisperLanguage" placeholder="pt" />
+                  </label>
+
+                  <article id="whisperModelCard" class="model-card wide" aria-live="polite">
+                    <div>
+                      <div class="model-card-title-row">
+                        <strong id="whisperModelName">Modelo Whisper</strong>
+                        <span id="whisperModelBadge" class="model-badge">Verificando</span>
+                      </div>
+                      <p id="whisperModelDescription">Carregando o catálogo oficial do whisper.cpp...</p>
+                      <div class="model-metadata">
+                        <span id="whisperModelSize">Disco: -</span>
+                        <span id="whisperModelMemory">Memória: -</span>
+                        <span id="whisperModelSpeed">Velocidade: -</span>
+                      </div>
+                    </div>
+                    <div class="model-actions">
+                      <button id="whisperModelAction" class="secondary small" type="button" disabled>
+                        Aguarde
+                      </button>
+                      <button id="cancelModelDownloadButton" class="ghost small hidden" type="button">Cancelar download</button>
+                    </div>
+                    <div id="whisperDownloadArea" class="model-progress hidden">
+                      <div>
+                        <span id="whisperDownloadMessage">Preparando download...</span>
+                        <strong id="whisperDownloadPercent">0%</strong>
+                      </div>
+                      <progress id="whisperDownloadProgress" max="100" value="0"></progress>
+                    </div>
+                    <small id="whisperModelHint" class="model-hint">
+                      Modelos são executados localmente e não geram cobrança por transcrição.
+                    </small>
+                  </article>
+                </div>
+              </section>
+            </div>
+
+            <div
+              id="advancedConfigPanel"
+              class="config-tab-panel"
+              role="tabpanel"
+              aria-labelledby="advancedConfigTab"
+              data-config-panel="advanced"
+              hidden
+            >
+              <div class="mode-note advanced-note">
+                <strong>Modo avançado</strong>
+                <span>Altere estes valores somente quando precisar calibrar latência, precisão, desempenho ou integração.</span>
+              </div>
+
+              <section class="settings-section" id="cloudOptions">
+                <div class="settings-section-heading">
+                  <p>OpenAI · transcrição paga</p>
+                  <span>Envia áudio à OpenAI e cobra pelo uso da API, inclusive em “Só simular”. O Whisper local funciona sem chave.</span>
+                </div>
+                <label class="inline-toggle"><input type="checkbox" id="useCloud" />Usar OpenAI no lugar do Whisper local</label>
+                <div class="settings-grid">
+                  <label>Modelo<select name="openaiModel">
+                    <option value="gpt-4o-mini-transcribe">GPT-4o mini Transcribe</option>
+                    <option value="gpt-4o-transcribe">GPT-4o Transcribe</option>
+                  </select></label>
+                  <label>Chave da API OpenAI<input type="password" id="cloudKey" autocomplete="off" spellcheck="false" placeholder="Cole sua chave aqui (sk-…)" /></label>
+                </div>
+                <p class="card-subtitle" id="cloudCost"></p>
+                <p class="card-subtitle">A chave digitada vale só nesta sessão. Ao reabrir o app, cole-a novamente aqui. Salvar alterações guarda apenas a escolha da fonte e do modelo.</p>
+                <div class="inline-actions">
+                  <button type="button" class="secondary small" id="checkCloud">Testar conexão</button>
+                  <span role="status" id="cloudResult"></span>
+                </div>
+                <details class="help-callout">
+                  <summary>Como obter e usar a chave</summary>
+                  <ol class="help-steps">
+                    <li>Entre na <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">página de chaves da OpenAI</a>, selecione seu projeto e escolha <em>Create new secret key</em>. Copie a chave e mantenha-a em segredo.</li>
+                    <li>Confira o <a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noreferrer">saldo e faturamento da API</a> e os <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noreferrer">preços atuais</a>. A assinatura do ChatGPT não inclui créditos da API.</li>
+                    <li>Cole a chave no campo acima. Testar conexão consulta o modelo sem enviar áudio e não confirma o saldo. Ative a opção, escolha a entrada de áudio em Simples e salve. Para desativar, desmarque a opção ou escolha uma fonte local.</li>
+                  </ol>
+                </details>
+                <p id="cloudLinkStatus" class="card-subtitle" role="status" hidden></p>
+              </section>
+
+              <section class="settings-section">
+                <div class="settings-section-heading">
+                  <p>Comportamento do bot</p>
+                  <span>Controles de contexto, repetição e diagnóstico.</span>
+                </div>
+                <div class="settings-grid">
+                  <label>
+                    <span>Logs detalhados</span>
+                    <select name="verbose">
+                      <option value="false">Não</option>
+                      <option value="true">Sim</option>
+                    </select>
+                  </label>
+
+                  <label>
+                    <span>Histórico de chunks</span>
+                    <input name="transcriptHistorySize" type="number" min="1" />
+                  </label>
+
+                  <label class="wide">
+                    <span>Prefixos do modo comando</span>
+                    <input name="commandPrefixes" placeholder="bot, comando" />
+                  </label>
+
+                  <label>
+                    <span>Cooldown global (ms)</span>
+                    <input name="globalCooldownMs" type="number" min="0" />
+                  </label>
+
+                  <label>
+                    <span>Dedupe de mensagem (ms)</span>
+                    <input name="messageDedupeMs" type="number" min="0" />
+                  </label>
+
+                  <label>
+                    <span>Múltiplos gatilhos por chunk</span>
+                    <select name="allowMultipleMatches">
+                      <option value="false">Não</option>
+                      <option value="true">Sim</option>
+                    </select>
+                  </label>
+                </div>
+              </section>
+
+              <section class="settings-section" data-source-section="audio">
+                <div class="settings-section-heading">
+                  <p>Captura e detecção de áudio</p>
+                  <span>Backend do ffmpeg, segmentação e limites usados para ignorar silêncio.</span>
+                </div>
+                <div class="settings-grid">
+                  <label>
+                    <span>Formato de entrada</span>
+                    <select name="audioInputFormat">
+                      <option value="dshow">Windows dshow</option>
+                      <option value="pulse">Linux pulse</option>
+                      <option value="alsa">Linux alsa</option>
+                      <option value="avfoundation">macOS avfoundation</option>
+                    </select>
+                  </label>
+
+                  <label class="wide">
+                    <span>FFmpeg (automático quando incluído no app)</span>
+                    <input name="ffmpegPath" placeholder="ffmpeg" />
+                  </label>
+
+                  <label>
+                    <span>Pular silêncio</span>
+                    <select name="audioSkipSilence">
+                      <option value="true">Sim</option>
+                      <option value="false">Não</option>
+                    </select>
+                  </label>
+
+                  <label data-source-field="chunked">
+                    <span>Segmento (segundos)</span>
+                    <input name="audioSegmentSeconds" type="number" min="1" />
+                  </label>
+
+                  <label data-source-field="chunked">
+                    <span>Poll do áudio (ms)</span>
+                    <input name="audioPollIntervalMs" type="number" min="100" step="100" />
+                  </label>
+
+                  <label data-source-field="chunked">
+                    <span>Idade mínima do chunk (ms)</span>
+                    <input name="audioMinChunkAgeMs" type="number" min="0" step="100" />
+                  </label>
+
+                  <label>
+                    <span>Limite RMS do silêncio</span>
+                    <input name="audioSilenceRmsThreshold" type="number" min="0" step="0.0005" />
+                  </label>
+
+                  <label>
+                    <span>Limite de pico do silêncio</span>
+                    <input name="audioSilencePeakThreshold" type="number" min="0" step="0.001" />
+                  </label>
+                </div>
+              </section>
+
+              <section class="settings-section" data-source-section="live-whisper">
+                <div class="settings-section-heading">
+                  <p>Baixa latência</p>
+                  <span>Janelas e buffers exclusivos do modo Whisper Local Baixa Latência.</span>
+                </div>
+                <div class="settings-grid">
+                  <label>
+                    <span>Janela live (ms)</span>
+                    <input name="audioLiveWindowMs" type="number" min="500" step="100" />
+                  </label>
+
+                  <label>
+                    <span>Passo live (ms)</span>
+                    <input name="audioLiveStepMs" type="number" min="200" step="100" />
+                  </label>
+
+                  <label>
+                    <span>Áudio mínimo live (ms)</span>
+                    <input name="audioLiveMinAudioMs" type="number" min="200" step="100" />
+                  </label>
+
+                  <label>
+                    <span>Buffer máximo live (ms)</span>
+                    <input name="audioLiveMaxBufferMs" type="number" min="1000" step="100" />
+                  </label>
+
+                  <label>
+                    <span>Janela anti-duplicata (ms)</span>
+                    <input name="audioLiveDuplicateWindowMs" type="number" min="0" step="100" />
+                  </label>
+                </div>
+              </section>
+
+              <section class="settings-section" data-source-section="local-whisper">
+                <div class="settings-section-heading">
+                  <p>Whisper local</p>
+                  <span>Executável, capacidade de processamento e contexto de reconhecimento.</span>
+                </div>
+                <div class="settings-grid">
+                  <label class="wide">
+                    <span>Motor de transcrição</span>
+                    <select name="whisperEngine">
+                      <option value="server">Persistente (recomendado: carrega o modelo uma vez)</option>
+                      <option value="cli">CLI de compatibilidade (recarrega a cada trecho)</option>
+                    </select>
+                  </label>
+                  <label class="wide">
+                    <span>Whisper Server (vazio = localizar automaticamente)</span>
+                    <input name="whisperServerPath" placeholder="whisper-server" />
+                  </label>
+                  <label class="wide">
+                    <span>Whisper CLI</span>
+                    <input name="whisperCliPath" />
+                  </label>
+
+                  <label class="wide">
+                    <span>Caminho do modelo (catálogo ou arquivo personalizado)</span>
+                    <input name="whisperModelPath" />
+                  </label>
+
+                  <label>
+                    <span>Threads</span>
+                    <input name="whisperThreads" type="number" min="1" />
+                  </label>
+
+                  <label>
+                    <span>Usar GPU</span>
+                    <select name="whisperUseGpu">
+                      <option value="false">Não</option>
+                      <option value="true">Sim</option>
+                    </select>
+                  </label>
+
+                  <label class="wide">
+                    <span>Prompt do Whisper</span>
+                    <textarea name="whisperPrompt" rows="2"></textarea>
+                  </label>
+                </div>
+              </section>
+
+              <section class="settings-section">
+                <div class="settings-section-heading">
+                  <p>YouTube e OAuth</p>
+                  <span>Caminhos internos e porta usados no login com o Google.</span>
+                </div>
+                <div class="settings-grid">
+                  <label>
+                    <span>OAuth JSON</span>
+                    <input name="youtubeClientSecretPath" />
+                  </label>
+
+                  <label>
+                    <span>Token OAuth</span>
+                    <input name="youtubeTokenPath" />
+                  </label>
+
+                  <label>
+                    <span>Porta OAuth (0 = automática)</span>
+                    <input name="youtubeOauthPort" type="number" min="0" max="65535" />
+                  </label>
+                </div>
+              </section>
+            </div>
+          </form>
         </article>
       </section>
 
-      <section class="content-grid">
-        <article class="card">
+
+      <section data-view="rules" hidden>
+        <article id="rulesCard">
           <div class="card-header">
-            <div>
-              <p class="card-title">Configuração</p>
-              <p class="card-subtitle">Os dados continuam salvos em `.env` e `config/rules.json`.</p>
-            </div>
-            <div class="inline-actions">
-              <button id="loadDevicesButton" class="secondary small">Listar Dispositivos</button>
-              <button id="saveConfigButton" class="primary small">Salvar</button>
-            </div>
-          </div>
-
-          <form id="settingsForm" class="settings-grid">
-            <label>
-              <span>Fonte de transcrição</span>
-              <select name="transcriptSource">
-                <option value="ffmpeg-whispercpp">Whisper Local</option>
-                <option value="ffmpeg-whispercpp-live">Whisper Local Baixa Latencia</option>
-                <option value="stdin">Teste por texto</option>
-                <option value="ffmpeg-openai">OpenAI</option>
-              </select>
-            </label>
-
-            <label>
-              <span>Formato de entrada</span>
-              <select name="audioInputFormat">
-                <option value="dshow">Windows dshow</option>
-                <option value="pulse">Linux pulse</option>
-                <option value="alsa">Linux alsa</option>
-                <option value="avfoundation">macOS avfoundation</option>
-              </select>
-            </label>
-
-            <label>
-              <span>Dispositivo de áudio</span>
-              <input name="audioDeviceName" placeholder="Microfone / default / CABLE Output" />
-            </label>
-
-            <label>
-              <span>Dispositivos encontrados</span>
-              <select id="audioDevicePicker">
-                <option value="">Carregue a lista para escolher</option>
-              </select>
-            </label>
-
-            <label>
-              <span>Segmento (segundos)</span>
-              <input name="audioSegmentSeconds" type="number" min="1" />
-            </label>
-
-            <label>
-              <span>Poll do áudio (ms)</span>
-              <input name="audioPollIntervalMs" type="number" min="100" step="100" />
-            </label>
-
-            <label>
-              <span>Idade mínima do chunk (ms)</span>
-              <input name="audioMinChunkAgeMs" type="number" min="0" step="100" />
-            </label>
-
-            <label>
-              <span>Pular silêncio</span>
-              <select name="audioSkipSilence">
-                <option value="true">Sim</option>
-                <option value="false">Não</option>
-              </select>
-            </label>
-
-            <label>
-              <span>Limite RMS do silêncio</span>
-              <input name="audioSilenceRmsThreshold" type="number" min="0" step="0.0005" />
-            </label>
-
-            <label>
-              <span>Limite de pico do silêncio</span>
-              <input name="audioSilencePeakThreshold" type="number" min="0" step="0.001" />
-            </label>
-
-            <label>
-              <span>Janela live (ms)</span>
-              <input name="audioLiveWindowMs" type="number" min="500" step="100" />
-            </label>
-
-            <label>
-              <span>Passo live (ms)</span>
-              <input name="audioLiveStepMs" type="number" min="200" step="100" />
-            </label>
-
-            <label>
-              <span>Áudio mínimo live (ms)</span>
-              <input name="audioLiveMinAudioMs" type="number" min="200" step="100" />
-            </label>
-
-            <label>
-              <span>Buffer máximo live (ms)</span>
-              <input name="audioLiveMaxBufferMs" type="number" min="1000" step="100" />
-            </label>
-
-            <label>
-              <span>Janela anti-duplicata (ms)</span>
-              <input name="audioLiveDuplicateWindowMs" type="number" min="0" step="100" />
-            </label>
-
-            <label>
-              <span>Dry-run</span>
-              <select name="dryRun">
-                <option value="false">Enviar no chat</option>
-                <option value="true">Só simular</option>
-              </select>
-            </label>
-
-            <label>
-              <span>Logs detalhados</span>
-              <select name="verbose">
-                <option value="false">Não</option>
-                <option value="true">Sim</option>
-              </select>
-            </label>
-
-            <label>
-              <span>Whisper CLI</span>
-              <input name="whisperCliPath" />
-            </label>
-
-            <label>
-              <span>Modelo Whisper</span>
-              <input name="whisperModelPath" />
-            </label>
-
-            <label>
-              <span>Threads</span>
-              <input name="whisperThreads" type="number" min="1" />
-            </label>
-
-            <label>
-              <span>Idioma</span>
-              <input name="whisperLanguage" />
-            </label>
-
-            <label>
-              <span>Usar GPU</span>
-              <select name="whisperUseGpu">
-                <option value="false">Não</option>
-                <option value="true">Sim</option>
-              </select>
-            </label>
-
-            <label class="wide">
-              <span>Prompt do Whisper</span>
-              <textarea name="whisperPrompt" rows="2"></textarea>
-            </label>
-
-            <label class="wide">
-              <span>Prefixos do modo comando</span>
-              <input
-                name="commandPrefixes"
-                placeholder="bot, comando"
-              />
-            </label>
-
-            <label>
-              <span>Cooldown global (ms)</span>
-              <input name="globalCooldownMs" type="number" min="0" />
-            </label>
-
-            <label>
-              <span>Dedupe de mensagem (ms)</span>
-              <input name="messageDedupeMs" type="number" min="0" />
-            </label>
-
-            <label>
-              <span>Múltiplos gatilhos por chunk</span>
-              <select name="allowMultipleMatches">
-                <option value="false">Não</option>
-                <option value="true">Sim</option>
-              </select>
-            </label>
-
-            <label>
-              <span>Histórico de chunks</span>
-              <input name="transcriptHistorySize" type="number" min="1" />
-            </label>
-
-            <label>
-              <span>OAuth JSON</span>
-              <input name="youtubeClientSecretPath" />
-            </label>
-
-            <label>
-              <span>Token OAuth</span>
-              <input name="youtubeTokenPath" />
-            </label>
-
-            <label>
-              <span>Porta OAuth</span>
-              <input name="youtubeOauthPort" type="number" min="1" />
-            </label>
-          </form>
-        </article>
-
-        <article class="card">
-          <div class="card-header">
-            <div>
-              <p class="card-title">Regras de Disparo</p>
-              <p class="card-subtitle">Cada regra pode ter vários gatilhos e um cooldown próprio.</p>
-            </div>
-            <button id="addRuleButton" class="secondary small">Nova Regra</button>
+            <p id="rulesModeDescription" class="card-subtitle"></p>
+            <div class="inline-actions"><button id="ruleOptions" class="ghost small" aria-pressed="false">Opções avançadas</button>
+            <button id="addRuleButton" class="secondary">+ Nova regra</button></div>
           </div>
           <div id="rulesList" class="rules-list"></div>
         </article>
       </section>
-
-      <section class="logs-grid">
+      <section data-view="logs" hidden>
         <article class="card">
           <div class="card-header">
             <div>
-              <p class="card-title">Transcrição ao Vivo</p>
-              <p class="card-subtitle">Últimas frases reconhecidas pelo bot.</p>
-            </div>
-          </div>
-          <div id="transcriptsList" class="transcript-feed"></div>
-        </article>
-
-        <article class="card">
-          <div class="card-header">
-            <div>
-              <p class="card-title">Logs</p>
+              <p class="card-title">Atividade do bot</p>
               <p class="card-subtitle">Inicialização, gatilhos, erros e mensagens enviadas.</p>
             </div>
+            <button id="exportLogsButton" class="ghost small" type="button">Exportar logs</button>
           </div>
           <pre id="logsView" class="logs-view"></pre>
         </article>
       </section>
     </main>
 
+    <dialog id="setupDialog" class="help-dialog setup-dialog" aria-labelledby="setupTitle">
+      <div class="help-dialog-header">
+        <div>
+          <p class="eyebrow">Vamos preparar sua live</p>
+          <h2 id="setupTitle" tabindex="-1">Configuração guiada</h2>
+        </div>
+        <button id="setupClose" class="ghost icon-button" type="button" aria-label="Fechar configuração guiada">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5L15 15M15 5L5 15"/></svg>
+        </button>
+      </div>
+      <ol class="setup-steps" aria-label="Etapas da configuração">
+        <li>Áudio</li><li>Modelo</li><li>Regras</li><li>Google</li><li>Conferência</li>
+      </ol>
+      <div class="setup-content">
+        <section data-setup-step="0">
+          <h3>O que o bot vai ouvir?</h3>
+          <p class="card-subtitle">Você escolhe a entrada. Nenhum áudio é capturado sem clicar em Testar ou Iniciar.</p>
+          <label><span>Como reconhecer as frases</span><select id="setupSource">
+            <option value="ffmpeg-whispercpp">Whisper local — sem cobrança por transcrição</option>
+            <option value="ffmpeg-whispercpp-live">Whisper local — baixa latência</option>
+            <option value="stdin">Só testar por texto, sem microfone</option>
+          </select></label>
+          <div id="setupAudioFields">
+            <label><span>Entrada de áudio</span><select id="setupDevice"><option value="">Buscando dispositivos...</option></select></label>
+            <p id="setupDeviceHint" class="card-subtitle"></p>
+            <div class="inline-actions">
+              <button id="setupReloadDevices" class="ghost small" type="button">Atualizar lista</button>
+              <button id="setupTestAudio" class="secondary small" type="button">Testar áudio por 3 segundos</button>
+            </div>
+            <p id="setupAudioResult" class="card-subtitle" aria-live="polite">Fale durante o teste. A gravação não é salva nem enviada à nuvem.</p>
+          </div>
+        </section>
+        <section data-setup-step="1" hidden>
+          <h3>Reconhecimento de voz no seu computador</h3>
+          <p id="setupModelIntro" class="card-subtitle">O modelo só precisa ser baixado uma vez. Large v3 Turbo é a opção inicial; modelos maiores exigem mais memória e processamento.</p>
+          <label><span>Modelo</span><select id="setupModel"></select></label>
+          <p id="setupModelDetails" class="card-subtitle"></p>
+          <div class="inline-actions">
+            <button id="setupDownload" class="secondary" type="button">Baixar modelo</button>
+            <button id="setupCancelDownload" class="ghost small hidden" type="button">Cancelar download</button>
+          </div>
+          <progress id="setupProgress" max="100" value="0" class="hidden" aria-label="Download do modelo"></progress>
+          <p id="setupDownloadMessage" class="card-subtitle" aria-live="polite"></p>
+        </section>
+        <section data-setup-step="2" hidden>
+          <h3>O que o bot deve responder?</h3>
+          <p class="card-subtitle">Revise todas as mensagens, inclusive links de exemplo. Suas regras e ajustes avançados existentes são preservados.</p>
+          <div id="setupRules" class="rules-list"></div>
+          <button id="setupAddRule" class="secondary small" type="button">Nova regra</button>
+        </section>
+        <section data-setup-step="3" hidden>
+          <h3>Qual canal vai enviar as mensagens?</h3>
+          <p class="card-subtitle">Entre com a conta Google do canal. As mensagens sairão desse canal, usando a live ativa dele.</p>
+          <p id="setupGoogleStatus" class="help-callout" aria-live="polite"></p>
+          <div class="inline-actions">
+            <button id="setupGoogle" class="primary" type="button">Entrar com Google</button>
+            <button id="setupCancelGoogle" class="ghost hidden" type="button">Cancelar login</button>
+            <a id="setupGoogleLink" class="secondary link-button hidden" target="_blank" rel="noreferrer">Continuar no navegador</a>
+          </div>
+          <p class="card-subtitle">Você pode continuar sem Google para simular. Para enviar no chat, abra Como usar e siga o guia de credenciais do seu projeto.</p>
+        </section>
+        <section data-setup-step="4" hidden>
+          <h3>Vamos conferir antes de iniciar</h3>
+          <p class="card-subtitle">O guia salva em <strong>Só simular</strong>. Não inicia o bot nem envia mensagens. O teste abaixo verifica arquivos e ferramentas locais; ainda será preciso experimentar o áudio e uma live real.</p>
+          <button id="setupCheck" class="secondary" type="button">Salvar e verificar preparação</button>
+          <ul id="setupChecks" class="readiness-checks" aria-live="polite"></ul>
+          <p class="help-callout">Depois de concluir, clique em Iniciar Bot e teste suas palavras. Quando estiver tudo certo, pare o bot, conecte o Google, escolha Enviar no chat e confirme o início.</p>
+        </section>
+        <p id="setupFeedback" class="feedback hidden" role="status" aria-live="polite"></p>
+      </div>
+      <div class="setup-footer">
+        <button id="setupBack" class="ghost" type="button">Voltar</button>
+        <span id="setupStepLabel" class="card-subtitle">Etapa 1 de 5</span>
+        <button id="setupNext" class="primary" type="button">Continuar</button>
+      </div>
+    </dialog>
+
+    <dialog id="helpDialog" class="help-dialog" aria-labelledby="helpDialogTitle">
+      <div class="help-dialog-header">
+        <div>
+          <p class="eyebrow">Primeiros passos</p>
+          <h2 id="helpDialogTitle">Como configurar o app</h2>
+        </div>
+        <button id="closeHelpButton" class="ghost icon-button" type="button" aria-label="Fechar tutorial">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5L15 15M15 5L5 15"/></svg>
+        </button>
+      </div>
+
+      <div class="help-dialog-content">
+        <aside class="help-callout">
+          <strong>Login Google integrado</strong>
+          <p>
+            O AAMD vem sem conta ou projeto Google. Para enviar mensagens, configure o JSON do seu projeto conforme o tutorial abaixo. Para simular, não é preciso entrar com Google.
+          </p>
+        </aside>
+
+        <ol class="help-steps">
+          <li>
+            <div>
+              <strong>Comece sem conectar nenhuma conta</strong>
+              <p>
+                Escolha <em>Teste por texto</em> e <em>Só simular</em>. Crie uma regra, clique em
+                <em>Iniciar Bot</em> e digite uma frase no teste de gatilhos. Os logs mostram o que seria enviado.
+              </p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <strong>Faça um teste seguro</strong>
+              <p>
+                Em <em>Configurações → Simples</em>, escolha a fonte, o dispositivo de áudio, o modelo e o idioma. Deixe
+                <em>Só simular</em> selecionado. Use <em>Verificar preparação</em> e <em>Testar áudio</em>.
+                O primeiro início carrega o modelo na memória; os trechos seguintes reutilizam esse modelo.
+              </p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <strong>Crie as regras</strong>
+              <p>Informe as palavras ou frases que o bot deve ouvir e a mensagem que será enviada ao chat. Depois, salve.</p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <strong>Conecte e inicie</strong>
+              <p>
+                Pare a simulação, clique em <em>Entrar com Google</em> e autorize a conta do canal no navegador.
+                Comece uma live com chat ativado, escolha <em>Enviar no chat</em> e inicie o bot. Se o acesso
+                expirar ou for revogado, use <em>Reconectar Google</em>. Parar descarta a fila; uma mensagem
+                já recebida pelo YouTube não pode ser desfeita pelo botão.
+              </p>
+            </div>
+          </li>
+        </ol>
+
+        <details class="help-callout oauth-guide">
+          <summary>Como configurar suas credenciais Google do zero</summary>
+          <p>Use este guia se você administra a integração. Se o app já veio configurado, vá direto ao passo 8. Para simular, você pode ficar sem login.</p>
+          <aside class="oauth-notice">
+            <strong>Antes de autorizar, confira o que o Google permite</strong>
+            <p>O escopo <code>youtube.force-ssl</code> permite ver, editar e <strong>excluir permanentemente vídeos</strong>, avaliações, comentários e legendas do YouTube. A permissão vai além do chat.</p>
+            <p><strong>O bot não vai excluir vídeos.</strong> Nesta versão, ele consulta o canal autorizado e suas transmissões, localiza o chat da live e envia as mensagens das regras quando o envio está ativado.</p>
+            <p>Leia a tela de consentimento do Google, confira o aplicativo e a conta e decida se aceita esse acesso. Se não concordar, clique em <em>Cancelar</em> e use <em>Só simular</em>.</p>
+          </aside>
+          <ol class="help-steps">
+            <li>
+              <strong>Crie e selecione o projeto</strong>
+              <p>Abra o <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer">Google Cloud</a> com a conta que vai administrar a integração. No seletor de projetos da barra superior, escolha <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noreferrer">Novo projeto</a>, dê um nome e clique em <em>Criar</em>. Aguarde a criação, abra o seletor novamente e selecione o projeto. Confira o nome no topo ao abrir cada link deste guia.</p>
+            </li>
+            <li>
+              <strong>Ative a API do YouTube</strong>
+              <p>Em <em>APIs e serviços → Biblioteca</em>, abra a <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noreferrer">YouTube Data API v3</a> e clique em <em>Ativar</em>. Se aparecer <em>Gerenciar</em>, a API já está ativa.</p>
+            </li>
+            <li>
+              <strong>Configure a tela de consentimento</strong>
+              <p>Na Google Auth Platform, abra <a href="https://console.cloud.google.com/auth/branding" target="_blank" rel="noreferrer">Branding</a> e clique em <em>Começar</em> se for a primeira configuração. Informe o nome que identifica o app e o e-mail de suporte.</p>
+              <p>Escolha <em>Externo</em> para contas pessoais ou de fora da organização. Use <em>Interno</em> somente se essa opção estiver disponível e todos pertencerem à mesma organização Google. Informe o contato, leia os termos e conclua a criação se estiver de acordo.</p>
+            </li>
+            <li>
+              <strong>Libere a conta do canal para testar</strong>
+              <p>Para um app externo em teste, abra <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noreferrer">Público-alvo</a> e procure <em>Usuários de teste → Adicionar usuários</em>. Informe o e-mail da conta Google que acessa o canal e salve. Ela pode ser diferente da conta que criou o projeto.</p>
+              <p>Nesse modo, você pode cadastrar até 100 usuários de teste. Com o acesso ao YouTube deste bot, a autorização expira em sete dias. Quando expirar, reconecte a conta.</p>
+            </li>
+            <li>
+              <strong>Adicione o escopo solicitado pelo bot</strong>
+              <p>Em <a href="https://console.cloud.google.com/auth/scopes" target="_blank" rel="noreferrer">Acesso a dados</a>, clique em <em>Adicionar ou remover escopos</em>. Pesquise pelo endereço abaixo ou cole-o na área de inclusão manual. Selecione o escopo, clique em <em>Atualizar</em> e salve.</p>
+              <code>https://www.googleapis.com/auth/youtube.force-ssl</code>
+              <p>Confira a <a href="https://developers.google.com/identity/protocols/oauth2/scopes#youtube" target="_blank" rel="noreferrer">descrição oficial da permissão</a> antes de continuar.</p>
+            </li>
+            <li>
+              <strong>Crie o cliente OAuth e baixe o JSON</strong>
+              <p>Abra <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">Clientes</a> e clique em <em>Criar cliente</em>. Em <em>Tipo de aplicativo</em>, escolha <em>Aplicativo para computador</em>. Dê um nome ao cliente, clique em <em>Criar</em> e escolha <em>Baixar JSON</em>. Guarde o arquivo em uma pasta privada e permanente. Uma chave de API comum não substitui esse arquivo.</p>
+            </li>
+            <li>
+              <strong>Indique o arquivo no AAMD</strong>
+              <p>Faça a troca com o bot parado, fora da transmissão. Se estiver substituindo uma integração, use <em>Painel da live → Conta Google → Desconectar / trocar conta</em> antes de mudar o arquivo.</p>
+              <p>Em <em>Configurações → Avançado → YouTube e OAuth</em>, cole em <em>OAuth JSON</em> o caminho completo do arquivo, incluindo o nome e a extensão .json, sem aspas. O campo recebe o caminho, nunca o conteúdo do arquivo.</p>
+              <p>Se preferir o caminho padrão, salve o arquivo como <code>credentials/google-oauth-client.json</code> dentro da pasta de dados do app instalado ou na raiz do projeto em desenvolvimento. Mantenha esse caminho relativo em <em>OAuth JSON</em>.</p>
+              <p>Deixe <em>Token OAuth</em> no valor padrão. O app salva a autorização ali. Use <em>Porta OAuth</em> igual a <code>0</code> para escolher uma porta livre e clique em <em>Salvar alterações</em>.</p>
+            </li>
+            <li>
+              <strong>Entre com Google e confira o canal</strong>
+              <p>Em <em>Painel da live → Conta Google</em>, clique em <em>Entrar com Google</em>. No navegador, escolha a conta e o canal que devem publicar as mensagens. Leia as permissões, inclusive a de excluir vídeos. Só continue se aceitar. Volte ao painel e confira o nome do canal conectado.</p>
+            </li>
+            <li>
+              <strong>Teste antes de publicar no chat</strong>
+              <p>Crie e salve uma regra em <em>Regras</em>. Em <em>Configurações → Simples</em>, selecione <em>Teste por texto</em> e <em>Só simular</em>. Salve, volte ao painel, clique em <em>Iniciar Bot</em>, digite o gatilho e clique em <em>Testar frase</em>. Confira a mensagem em <em>Registros</em>. Essa simulação não testa o acesso ao chat.</p>
+              <p>Para testar o envio real, pare a simulação, escolha a fonte de áudio e configure o microfone e o modelo. Inicie uma live de teste com chat ativo no canal conectado. Selecione <em>Enviar no chat</em>, salve, inicie o bot e confirme. Fale o gatilho e confira a mensagem publicada no chat.</p>
+            </li>
+          </ol>
+          <strong>Quando publicar o aplicativo?</strong>
+          <p>Para testar com as contas cadastradas, mantenha o modo de teste. Para oferecer o login a um público externo maior, abra <em>Público-alvo → Publicar app</em>. Isso muda o status para produção. A verificação pelo Google é uma etapa separada. Confira os requisitos na Central de verificação e envie o app para análise se solicitado. Até a aprovação, podem aparecer avisos ou limites de acesso.</p>
+          <p>Consulte as orientações do Google sobre <a href="https://support.google.com/cloud/answer/15549945?hl=pt-BR" target="_blank" rel="noreferrer">público e modo de teste</a> e <a href="https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification" target="_blank" rel="noreferrer">verificação de escopos sensíveis</a>.</p>
+        </details>
+        <p class="card-subtitle">Whisper local não cobra por transcrição. OAuth não aumenta a cota do YouTube; ao atingir o limite, o bot interrompe os envios. OpenAI é uma opção de transcrição paga separadamente. Os tokens salvos no Windows são protegidos para o seu usuário.</p>
+        <p class="card-subtitle">No modo Avançado você pode exportar as regras e configurações sem credenciais. Os logs exportados podem conter suas frases e mensagens; revise antes de compartilhar.</p>
+
+        <div class="help-links">
+          <a class="secondary link-button" href="https://developers.google.com/youtube/v3/guides/auth/installed-apps" target="_blank" rel="noreferrer">Guia oficial do Google</a>
+          <a class="ghost link-button" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">Abrir credenciais no Google Cloud</a>
+        </div>
+        <p id="helpLinkStatus" class="card-subtitle" role="status" hidden></p>
+      </div>
+    </dialog>
+
     <template id="ruleTemplate">
       <article class="rule-card">
         <div class="rule-card-header">
-          <input data-field="id" placeholder="id-da-regra" />
+          <div class="rule-identity">
+            <strong data-rule-title>Regra</strong>
+            <label class="advanced-only compact-field">
+              <span>ID técnico</span>
+              <input data-field="id" placeholder="id-da-regra" />
+            </label>
+          </div>
           <label class="inline-toggle">
             <input data-field="enabled" type="checkbox" checked />
             <span>Ativa</span>
@@ -330,10 +765,10 @@
           <button type="button" class="ghost small" data-action="remove">Remover</button>
         </div>
         <label>
-          <span>Gatilhos</span>
-          <textarea data-field="triggers" rows="2" placeholder="like, like na live"></textarea>
+          <span>Palavras ou frases (separe por vírgula)</span>
+          <textarea data-field="triggers" rows="3" placeholder="like, like na live"></textarea>
         </label>
-        <label>
+        <label class="advanced-only">
           <span>Modo de correspondência</span>
           <select data-field="matchMode">
             <option value="contains">Contém</option>
@@ -343,10 +778,10 @@
           </select>
         </label>
         <label>
-          <span>Mensagem</span>
+          <span>Mensagem no chat</span>
           <textarea data-field="message" rows="3" placeholder="Mensagem enviada ao chat"></textarea>
         </label>
-        <label>
+        <label class="advanced-only">
           <span>Cooldown próprio (ms)</span>
           <input data-field="cooldownMs" type="number" min="0" placeholder="Opcional" />
         </label>

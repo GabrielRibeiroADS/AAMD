@@ -1,5 +1,4 @@
 import { EventEmitter } from "node:events";
-
 import { ChatDispatcher } from "./chat-dispatcher.js";
 import { loadAppConfig } from "./config.js";
 import { RuleEngine } from "./rules.js";
@@ -8,339 +7,239 @@ import { createFfmpegWhisperCppLiveSource } from "./transcript-sources/ffmpeg-wh
 import { createFfmpegWhisperCppSource } from "./transcript-sources/ffmpeg-whispercpp-source.js";
 import { createStdinSource } from "./transcript-sources/stdin-source.js";
 import { YouTubeChatClient } from "./youtube-chat.js";
+import { youtubeErrorInfo } from "./youtube-errors.js";
 
-function createTranscriptSource(config) {
-  if (config.source === "stdin") {
-    return createStdinSource();
-  }
-
-  if (config.source === "ffmpeg-openai") {
-    return createFfmpegOpenAiSource(config.audio);
-  }
-
-  if (config.source === "ffmpeg-whispercpp") {
-    return createFfmpegWhisperCppSource({
-      audio: config.audio,
-      whisper: config.whisper,
-    });
-  }
-
-  if (config.source === "ffmpeg-whispercpp-live") {
-    return createFfmpegWhisperCppLiveSource({
-      audio: config.audio,
-      whisper: config.whisper,
-    });
-  }
-
-  throw new Error(
-    `Fonte de transcricao desconhecida: ${config.source}. Use stdin, ffmpeg-whispercpp, ffmpeg-whispercpp-live ou ffmpeg-openai.`,
-  );
+function createTranscriptSource(config, { interactive = true } = {}) {
+  if (config.source === "stdin") return createStdinSource({ interactive });
+  if (config.source === "ffmpeg-openai") return createFfmpegOpenAiSource(config.audio);
+  const options = { audio: config.audio, whisper: config.whisper };
+  if (config.source === "ffmpeg-whispercpp") return createFfmpegWhisperCppSource(options);
+  if (config.source === "ffmpeg-whispercpp-live") return createFfmpegWhisperCppLiveSource(options);
+  throw new Error(`Fonte de transcricao desconhecida: ${config.source}.`);
 }
 
 export class BotEngine extends EventEmitter {
-  constructor({ argv = [] } = {}) {
+  constructor({ argv = [], baseDir = process.cwd(), interactive = true,
+    configLoader = loadAppConfig, sourceFactory = createTranscriptSource,
+    youtubeFactory = (options) => new YouTubeChatClient(options) } = {}) {
     super();
-    this.argv = argv;
+    Object.assign(this, { argv, baseDir, interactive, configLoader, sourceFactory, youtubeFactory });
     this.config = null;
-    this.ruleEngine = null;
+    this.source = null;
     this.dispatcher = null;
     this.youtubeClient = null;
-    this.source = null;
-    this.transcriptHistory = [];
-    this.state = {
-      status: "stopped",
-      running: false,
-      startedAt: null,
-      lastError: null,
-      dryRun: null,
-      source: null,
-      liveChatConnected: false,
-      metrics: {
-        transcripts: 0,
-        triggers: 0,
-        skippedSilentChunks: 0,
-      },
-    };
+    this.session = null;
     this.startPromise = null;
+    this.stopPromise = null;
+    this.stopGeneration = 0;
+    this.state = { status: "stopped", running: false, startedAt: null,
+      lastError: null, dryRun: null, source: null, liveChatConnected: false,
+      metrics: { transcripts: 0, triggers: 0, skippedSilentChunks: 0, messages: 0 } };
   }
 
   getStatus() {
-    return {
-      ...this.state,
-      configSummary: this.config
-        ? {
-            source: this.config.source,
-            dryRun: this.config.dryRun,
-            audioInputFormat: this.config.audio.inputFormat,
-            audioDeviceName: this.config.audio.deviceName,
-            whisperModelPath: this.config.whisper.modelPath,
-            rulesCount: this.config.rules.length,
-          }
-        : null,
-    };
+    return { ...this.state, configSummary: this.config ? {
+      source: this.config.source, dryRun: this.config.dryRun,
+      audioInputFormat: this.config.audio.inputFormat,
+      audioDeviceName: this.config.audio.deviceName,
+      whisperModelPath: this.config.whisper.modelPath,
+      whisperEngine: this.config.whisper.engine,
+      rulesCount: this.config.rules.length,
+    } : null };
   }
 
   createLogger() {
-    const emit = (level, message) => {
-      const entry = {
-        timestamp: new Date().toISOString(),
-        level,
-        message,
-      };
-
-      this.emit("log", entry);
-    };
-
-    return {
-      info(message) {
-        emit("info", message);
-      },
-      warn(message) {
-        emit("warn", message);
-      },
-      error(message) {
-        emit("error", message);
-      },
-      debug(message) {
-        emit("debug", message);
-      },
-    };
+    return Object.fromEntries(["info", "warn", "error", "debug"].map((level) => [
+      level, (message) => this.emit("log", { timestamp: new Date().toISOString(), level, message }),
+    ]));
   }
 
-  updateState(partialState) {
-    this.state = {
-      ...this.state,
-      ...partialState,
-    };
-
+  updateState(partial) {
+    this.state = { ...this.state, ...partial };
     this.emit("status", this.getStatus());
   }
 
-  bumpMetric(metricName, amount = 1) {
-    const metrics = {
-      ...(this.state.metrics ?? {}),
-      [metricName]: (this.state.metrics?.[metricName] ?? 0) + amount,
-    };
-
-    this.updateState({
-      metrics,
-    });
+  bumpMetric(name, amount = 1) {
+    this.updateState({ metrics: { ...this.state.metrics, [name]: (this.state.metrics[name] ?? 0) + amount } });
   }
 
-  async start() {
-    if (this.state.running) {
+  async start({ openaiKey } = {}) {
+    const generation = this.stopGeneration;
+    if (this.stopPromise) await this.stopPromise;
+    if (generation !== this.stopGeneration) return this.getStatus();
+    if (this.startPromise) return this.startPromise;
+    if (this.state.running) return this.getStatus();
+    if (this.session) await this.cleanup(this.session);
+    if (generation !== this.stopGeneration) return this.getStatus();
+    if (this.startPromise) return this.startPromise;
+    const session = { controller: new AbortController(), history: [] };
+    this.session = session;
+    this.updateState({ status: "starting", running: false, startedAt: null,
+      lastError: null, liveChatConnected: false, performance: null,
+      metrics: { transcripts: 0, triggers: 0, skippedSilentChunks: 0, messages: 0 } });
+    this.startPromise = this.doStart(session, openaiKey).catch(async (error) => {
+      if (!session.controller.signal.aborted) this.failSession(session, error);
+      await this.cleanup(session);
+      if (session.failure) throw session.failure;
       return this.getStatus();
-    }
-
-    if (this.startPromise) {
-      return this.startPromise;
-    }
-
-    this.startPromise = this.doStart()
-      .catch(async (error) => {
-        await this.cleanup();
-        this.updateState({
-          status: "error",
-          running: false,
-          lastError: error.message,
-          liveChatConnected: false,
-        });
-        this.emit("error", error);
-        throw error;
-      })
-      .finally(() => {
-        this.startPromise = null;
-      });
-
+    }).finally(() => { this.startPromise = null; });
     return this.startPromise;
   }
 
-  async doStart() {
+  async doStart(session, openaiKey) {
     const logger = this.createLogger();
-
-    this.updateState({
-      status: "starting",
-      running: false,
-      startedAt: null,
-      lastError: null,
-      liveChatConnected: false,
-      metrics: {
-        transcripts: 0,
-        triggers: 0,
-        skippedSilentChunks: 0,
-      },
-    });
-
-    this.config = await loadAppConfig(this.argv);
-    this.ruleEngine = new RuleEngine(this.config.rules, this.config.commands);
-    this.transcriptHistory = [];
-
-    logger.info(`[boot] source=${this.config.source} dryRun=${this.config.dryRun}`);
-    logger.info(`[boot] regras carregadas: ${this.config.rules.length}`);
-
-    if (!this.config.dryRun) {
-      this.youtubeClient = new YouTubeChatClient({
-        ...this.config.youtube,
-        logger,
-        onAuthUrl: (authUrl) => {
-          this.emit("auth-url", {
-            url: authUrl,
-            timestamp: new Date().toISOString(),
-          });
+    const { signal } = session.controller;
+    const config = await this.configLoader(this.argv, { baseDir: this.baseDir });
+    if (config.source === "ffmpeg-openai") {
+      if (openaiKey) config.audio.apiKey = openaiKey;
+      if (!config.audio.apiKey) throw new Error("Cole sua chave em Configurações → Avançado → OpenAI ou selecione Whisper local.");
+    }
+    signal.throwIfAborted();
+    this.config = config;
+    session.rules = new RuleEngine(config.rules, config.commands);
+    logger.info(`[boot] source=${config.source} dryRun=${config.dryRun}`);
+    if (!config.dryRun) {
+      session.client = this.youtubeFactory({
+        ...config.youtube, logger, signal,
+        onAuthUrl: (url) => {
+          if (!signal.aborted) this.emit("auth-url", { url, timestamp: new Date().toISOString() });
         },
       });
-      await this.youtubeClient.initialize();
-    } else {
-      logger.info("[boot] modo dry-run ativo, nada sera enviado ao YouTube.");
+      this.youtubeClient = session.client;
+      await session.client.initialize();
+      signal.throwIfAborted();
     }
-
-    this.dispatcher = new ChatDispatcher({
-      client: this.youtubeClient,
-      dryRun: this.config.dryRun,
-      globalCooldownMs: this.config.globalCooldownMs,
-      messageDedupeMs: this.config.messageDedupeMs,
+    session.dispatcher = new ChatDispatcher({
+      client: session.client, dryRun: config.dryRun,
+      globalCooldownMs: config.globalCooldownMs, messageDedupeMs: config.messageDedupeMs,
       logger,
+      onError: (error) => this.failSession(session, error),
+      onDelivered: () => { if (this.isActive(session)) this.bumpMetric("messages"); },
     });
-
-    this.source = createTranscriptSource(this.config);
-    this.attachSourceListeners(logger);
-
-    await this.source.start();
-
-    this.updateState({
-      status: "running",
-      running: true,
-      startedAt: new Date().toISOString(),
-      dryRun: this.config.dryRun,
-      source: this.config.source,
-      liveChatConnected: !this.config.dryRun,
-    });
-
+    this.dispatcher = session.dispatcher;
+    session.source = this.sourceFactory(config, { interactive: this.interactive });
+    this.source = session.source;
+    this.attachSourceListeners(session, logger);
+    await session.source.start({ signal });
+    signal.throwIfAborted();
+    this.updateState({ status: "running", running: true, startedAt: new Date().toISOString(),
+      dryRun: config.dryRun, source: config.source, liveChatConnected: !config.dryRun });
     return this.getStatus();
   }
 
-  attachSourceListeners(logger) {
-    this.source.on("ready", (info) => {
-      const details = [];
-      if (info.deviceName) {
-        details.push(`device=${info.deviceName}`);
-      }
-      if (info.modelPath) {
-        details.push(`model=${info.modelPath}`);
-      }
-
-      const extra = details.length > 0 ? ` ${details.join(" ")}` : "";
-      logger.info(`[audio] fonte pronta: ${info.mode}${extra}`);
-    });
-
-    this.source.on("debug", (message) => {
-      if (this.config.verbose) {
-        logger.debug(`[audio:debug] ${message}`);
-      }
-    });
-
-    this.source.on("error", (error) => {
-      logger.error(`[erro] ${error.message}`);
-      this.emit("source-error", error);
-    });
-
-    this.source.on("activity", (activity) => {
-      this.emit("activity", {
-        ...activity,
-        timestamp: new Date().toISOString(),
-      });
-
-      if (activity.skipped) {
-        this.bumpMetric("skippedSilentChunks", 1);
-      }
-    });
-
-    this.source.on("transcript", ({ text, source: sourceName }) => {
-      const cleanedText = String(text ?? "").trim();
-      if (!cleanedText) {
-        return;
-      }
-
-      this.transcriptHistory.push(cleanedText);
-      while (this.transcriptHistory.length > this.config.transcriptHistorySize) {
-        this.transcriptHistory.shift();
-      }
-
-      const combinedTranscript = this.transcriptHistory.join(" ");
-      logger.info(`[transcript:${sourceName}] ${cleanedText}`);
-      this.bumpMetric("transcripts", 1);
-      this.emit("transcript", {
-        text: cleanedText,
-        source: sourceName,
-        timestamp: new Date().toISOString(),
-      });
-
-      const matches = this.ruleEngine.findEligibleMatches(combinedTranscript);
-      if (matches.length === 0) {
-        return;
-      }
-
-      for (const match of matches) {
-        this.ruleEngine.markFired(match.rule.id);
-        logger.info(
-          `[trigger] regra=${match.rule.id} trigger="${match.matchedTrigger}"`,
-        );
-        this.bumpMetric("triggers", 1);
-        this.emit("trigger", {
-          timestamp: new Date().toISOString(),
-          ruleId: match.rule.id,
-          matchedTrigger: match.matchedTrigger,
-          message: match.rule.message,
-        });
-
-        this.dispatcher.enqueue({
-          message: match.rule.message,
-          ruleId: match.rule.id,
-          matchedTrigger: match.matchedTrigger,
-        });
-
-        if (!this.config.allowMultipleMatchesPerChunk) {
-          break;
-        }
-      }
-    });
+  isActive(session) {
+    return this.session === session && !session.controller.signal.aborted;
   }
 
-  async stop() {
-    if (this.startPromise) {
-      try {
-        await this.startPromise;
-      } catch {
-        return this.getStatus();
-      }
-    }
+  failSession(session, error) {
+    if (!this.isActive(session)) return;
+    session.failure = error;
+    session.controller.abort();
+    session.dispatcher?.stop();
+    const message = youtubeErrorInfo(error).message;
+    this.createLogger().error(`[erro] ${message}`);
+    this.updateState({ status: "error", running: false, startedAt: null,
+      liveChatConnected: false, lastError: message });
+    if (this.listenerCount("error")) this.emit("error", error);
+    // Schedule outside source callbacks so a source can finish its current operation.
+    void Promise.resolve().then(() => this.cleanup(session));
+  }
 
-    if (!this.state.running) {
+  attachSourceListeners(session, logger) {
+    const source = session.source;
+    source.on("ready", (info) => {
+      if (this.isActive(session)) logger.info(`[audio] fonte pronta: ${info.mode}`);
+    });
+    source.on("debug", (message) => {
+      if (this.isActive(session) && this.config.verbose) logger.debug(`[audio] ${message}`);
+    });
+    source.on("warning", (message) => {
+      if (this.isActive(session)) logger.warn(`[audio] ${message}`);
+    });
+    source.on("error", (error) => this.failSession(session, error));
+    source.on("end", () => { if (this.isActive(session)) void this.stop(); });
+    source.on("performance", (performance) => {
+      if (this.isActive(session)) this.updateState({ performance });
+    });
+    source.on("activity", (activity) => {
+      if (!this.isActive(session)) return;
+      this.emit("activity", { ...activity, timestamp: new Date().toISOString() });
+      if (activity.skipped) this.bumpMetric("skippedSilentChunks");
+    });
+    source.on("transcript", (payload) => this.handleTranscript(session, payload));
+  }
+
+  handleTranscript(session, { text, source }) {
+    if (!this.isActive(session) || !this.state.running) return;
+    const cleaned = String(text ?? "").trim();
+    if (!cleaned) return;
+    session.history.push(cleaned);
+    while (session.history.length > this.config.transcriptHistorySize) session.history.shift();
+    this.createLogger().info(`[transcript:${source}] ${cleaned}`);
+    this.bumpMetric("transcripts");
+    this.emit("transcript", { text: cleaned, source, timestamp: new Date().toISOString() });
+    const direct = session.rules.findEligibleMatches(cleaned);
+    const matches = [...direct, ...session.rules.findEligibleMatches(session.history.join(" "))
+      .filter(match => !direct.some(item => item.rule.id === match.rule.id))];
+    let consumed = false;
+    for (const match of matches) {
+      if (!this.isActive(session)) break;
+      const payload = { ruleId: match.rule.id, matchedTrigger: match.matchedTrigger, message: match.rule.message };
+      if (!session.dispatcher.enqueue(payload)) continue;
+      session.rules.markFired(match.rule.id);
+      consumed = true;
+      this.bumpMetric("triggers");
+      this.emit("trigger", { ...payload, timestamp: new Date().toISOString() });
+      this.createLogger().info(`[trigger] regra=${match.rule.id}`);
+      if (!this.config.allowMultipleMatchesPerChunk) break;
+    }
+    if (consumed) session.history.length = 0;
+  }
+
+  submitText(text) {
+    if (!this.state.running || this.config?.source !== "stdin" || !this.config.dryRun) {
+      throw new Error("Inicie Teste por texto com So simular para testar frases no aplicativo.");
+    }
+    if (typeof text !== "string" || !text.trim() || text.length > 4000) {
+      throw new Error("Informe uma frase entre 1 e 4000 caracteres.");
+    }
+    this.session.source.submit(text);
+    return this.getStatus();
+  }
+
+  stop() {
+    if (this.stopPromise) return this.stopPromise;
+    this.stopGeneration++;
+    const session = this.session;
+    if (!session) return Promise.resolve(this.getStatus());
+    session.controller.abort();
+    session.dispatcher?.stop();
+    this.updateState({ status: "stopping", running: false, liveChatConnected: false });
+    this.stopPromise = (async () => {
+      await this.cleanup(session);
+      await this.startPromise?.catch(() => {});
+      this.updateState({ status: "stopped", running: false, startedAt: null, liveChatConnected: false });
       return this.getStatus();
-    }
-
-    this.createLogger().info("[shutdown] encerrando bot...");
-    await this.cleanup();
-    this.updateState({
-      status: "stopped",
-      running: false,
-      startedAt: null,
-      liveChatConnected: false,
-    });
-    return this.getStatus();
+    })().finally(() => { this.stopPromise = null; });
+    return this.stopPromise;
   }
 
-  async cleanup() {
-    try {
-      this.source?.stop?.();
-    } catch {}
-
-    try {
-      await this.dispatcher?.flush?.();
-    } catch {}
-
-    this.dispatcher = null;
-    this.youtubeClient = null;
-    this.source = null;
+  cleanup(session = this.session) {
+    if (!session) return Promise.resolve();
+    if (session.cleanupPromise) return session.cleanupPromise;
+    session.controller.abort();
+    session.cleanupPromise = (async () => {
+      await Promise.allSettled([
+        session.dispatcher?.stop(),
+        Promise.resolve().then(() => session.source?.stop?.()),
+        Promise.resolve().then(() => session.client?.close?.()),
+      ]);
+      if (this.session === session) {
+        this.source = null;
+        this.dispatcher = null;
+        this.youtubeClient = null;
+      }
+    })();
+    return session.cleanupPromise;
   }
 }

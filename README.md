@@ -1,4 +1,26 @@
-# MVP Bot de Gatilhos para Live no YouTube
+# AAMD — All Admins Must Die
+
+**[Baixar o AAMD para Windows ou Linux](https://github.com/GabrielRibeiroADS/bot-ia/releases/latest)** · [Guia de instalação e uso](AAMD.md)
+
+O AAMD reconhece frases na sua live do YouTube e publica mensagens no chat conforme as regras que você configurar.
+Versão 0.5.0 (Tauri 2). Para começar, use o modo de simulação.
+Inclui verificacao de preparacao, teste de audio, simulador por texto na interface, Whisper persistente,
+cancelamento de sessoes/downloads, recuperacao de OAuth e exportacao sem credenciais.
+
+Agora inclui **configuracao guiada na primeira abertura**, preservando configuracoes existentes.
+O guia passa por audio, modelo, regras, Google e conferencia; termina em simulacao, sem iniciar o bot.
+O empacotamento Linux e separado do Windows, com bibliotecas locais e integracao com o cofre de senhas.
+O pacote Linux x64 foi gerado, mas ainda precisa ser validado na distribuicao de destino: veja [LINUX.md](LINUX.md).
+
+## Para quem recebe o aplicativo pronto
+
+Instale/abra o pacote do seu sistema e siga a Configuracao guiada. Nao instale Node, Rust ou ferramentas de desenvolvimento.
+Escolha a entrada de audio, baixe um modelo pelo app, revise as regras e entre com Google quando quiser enviar no chat.
+Os instaladores não incluem credenciais. Para publicar no chat, siga **Como usar → Como configurar suas credenciais Google do zero**.
+Use o canal que deve publicar as mensagens e mantenha uma live com chat ativa nesse canal.
+
+O responsavel pelo app ainda precisa permitir o acesso dessa conta no projeto Google. O app nao cria projetos
+Cloud nem libera cotas automaticamente. Para uso privado, nao e necessario publicar em uma loja de aplicativos.
 
 Este projeto cria um bot que:
 
@@ -6,9 +28,9 @@ Este projeto cria um bot que:
 2. detecta palavras ou frases configuradas
 3. dispara mensagens automaticamente no chat da live do YouTube
 
-O MVP tem dois modos:
+O bot tem quatro fontes:
 
-- `stdin`: voce digita frases no terminal para testar os gatilhos sem audio real
+- `stdin`: voce digita frases no painel (em simulacao) ou no terminal, sem audio real
 - `ffmpeg-whispercpp`: captura audio e transcreve localmente com `whisper.cpp`
 - `ffmpeg-whispercpp-live`: captura audio em fluxo continuo para reduzir latencia
 - `ffmpeg-openai`: captura audio e transcreve com a API da OpenAI
@@ -25,13 +47,13 @@ O MVP tem dois modos:
 - modo seguro `dry-run`
 - painel local no navegador para iniciar/parar o bot, editar regras e ver logs
 
-## Requisitos
+## Requisitos de desenvolvimento
 
 - Node.js 20+ (recomendado: 24+)
 - uma live ativa no canal autenticado
 - credenciais OAuth Desktop App do Google
-- `ffmpeg` instalado no PATH, se for usar audio real
-- `whisper.cpp` + um modelo local, se for usar o modo gratuito/offline
+- No desenvolvimento: `ffmpeg` e `whisper-server`/`whisper-cli`, localizados pelo PATH ou configuracao
+- No instalador Windows: FFmpeg e Whisper ja incluidos; escolha e baixe o modelo pela interface
 - chave da OpenAI apenas se quiser usar `ffmpeg-openai`
 
 ## Arquivos principais
@@ -107,16 +129,46 @@ No painel local voce consegue:
 
 - iniciar e parar o bot
 - listar dispositivos de audio
-- editar configuracoes comuns do `.env`
+- editar configuracoes comuns do `.env` pela aba `Simples`
+- abrir a aba `Avancado` apenas quando precisar calibrar opcoes tecnicas
 - editar as regras do `config/rules.json`
 - acompanhar logs e transcricoes
 - limpar o token OAuth para trocar de conta
+- abrir o tutorial integrado pelo botao `Como usar`
 - acompanhar quantos chunks silenciosos foram ignorados antes da transcricao
 - escolher o modo de correspondencia de cada regra, incluindo `Comando`
 
+### Login Google sem pedir uma chave ao usuario
+
+Os pacotes Tauri são distribuídos sem conta ou projeto Google. Mantenha as credenciais, tokens e regras pessoais fora do Git.
+
+Na versao atual de desenvolvimento, o responsavel pelo app ainda precisa criar essa credencial uma vez e salvar o JSON em `credentials/google-oauth-client.json`. O botao `Como usar` mostra esse passo a passo dentro da interface. Nao e necessario, nem recomendado, criar uma API key diferente para cada usuario.
+
 ## App desktop
 
-Agora o projeto tambem tem uma casca inicial de software desktop usando Electron.
+A versao desktop principal agora usa Tauri 2, com WebView2 nativo e um backend local empacotado. Ela consome menos memoria que a casca Electron e nao exige Node instalado para o usuario do instalador.
+
+Para desenvolvimento:
+
+```bash
+npm run tauri:dev
+```
+
+Para gerar o instalador NSIS:
+
+```bash
+npm run tauri:build
+```
+
+Manual tecnico e roteiro de build:
+
+- [TAURI.md](/D:/Codigos/bot-ia/TAURI.md)
+
+A interface permite escolher, baixar e verificar automaticamente `Large v3 Turbo Q5`, `Large v3 Q5` ou `Large v3 completo`. O login Google tambem pode ser feito antes de iniciar o bot pelo cartao `Conta Google`.
+
+### Atalho desktop
+
+O Electron e suas dependencias foram removidos. O comando abaixo e o atalho para Tauri:
 
 Depois de instalar a dependencia, voce pode abrir o software com:
 
@@ -132,11 +184,11 @@ start-desktop.bat
 
 Essa versao abre o mesmo painel dentro de uma janela nativa, sem depender do navegador aberto manualmente.
 
-Se ja existir um painel rodando em `http://127.0.0.1:3030`, o app desktop tenta reutilizar esse painel. Se a porta estiver ocupada por outro processo, o servidor local tenta subir na proxima porta livre.
+O Tauri inicia seu proprio backend em uma porta local livre. Ao fechar a janela, solicita a parada do bot e dos processos de audio.
 
 ## Casca Qt6
 
-Se voce preferir um shell nativo mais leve que o Electron, agora existe tambem uma versao inicial em `Qt6 Widgets` em:
+A implementacao anterior em `Qt6 Widgets` continua preservada como legado em:
 
 [desktop-qt/README.md](/D:/Codigos/bot-ia/desktop-qt/README.md)
 
@@ -196,13 +248,13 @@ D:\apps\whisper.cpp\build\bin\Release\whisper-cli.exe
 
 Para o seu PC (`i5-12400F`, `16 GB RAM`, `GTX 1660`), eu recomendo comecar por:
 
-- `ggml-base.bin`: melhor equilibrio entre velocidade e qualidade
+- `ggml-large-v3-turbo-q5_0.bin`: recomendado para lives, com boa qualidade e menor latencia
 - `ggml-small.bin`: mais preciso, mas mais pesado
 
 Coloque o modelo em:
 
 ```text
-models\ggml-base.bin
+models\ggml-large-v3-turbo-q5_0.bin
 ```
 
 ### 5. Liste os dispositivos de audio disponiveis
@@ -218,7 +270,7 @@ TRANSCRIPT_SOURCE=ffmpeg-whispercpp
 DRY_RUN=false
 AUDIO_DEVICE_NAME=CABLE Output (VB-Audio Virtual Cable)
 WHISPER_CLI_PATH=whisper-cli
-WHISPER_MODEL_PATH=models/ggml-base.bin
+WHISPER_MODEL_PATH=models/ggml-large-v3-turbo-q5_0.bin
 WHISPER_THREADS=8
 WHISPER_LANGUAGE=pt
 WHISPER_USE_GPU=false

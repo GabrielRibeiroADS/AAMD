@@ -1,16 +1,23 @@
 import { EventEmitter } from "node:events";
 import readline from "node:readline";
 
-export function createStdinSource() {
+export function createStdinSource({ interactive = true } = {}) {
   const emitter = new EventEmitter();
   let rl = null;
+  let stopped = true;
 
   return {
     on(eventName, handler) {
       emitter.on(eventName, handler);
     },
 
-    async start() {
+    async start({ signal } = {}) {
+      signal?.throwIfAborted();
+      stopped = false;
+      if (!interactive) {
+        emitter.emit("ready", { mode: "stdin" });
+        return;
+      }
       rl = readline.createInterface({
         input: process.stdin,
         output: process.stdout,
@@ -23,18 +30,23 @@ export function createStdinSource() {
       emitter.emit("ready", { mode: "stdin" });
 
       rl.on("line", (line) => {
-        emitter.emit("transcript", {
+        if (!stopped) emitter.emit("transcript", {
           text: line,
           source: "stdin",
         });
       });
 
       rl.on("close", () => {
-        emitter.emit("end");
+        if (!stopped) emitter.emit("end");
       });
     },
 
+    submit(text) {
+      if (!stopped) emitter.emit("transcript", { text, source: "stdin" });
+    },
+
     stop() {
+      stopped = true;
       rl?.close();
     },
   };

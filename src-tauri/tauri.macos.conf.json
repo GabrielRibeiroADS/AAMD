@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "targets": ["app", "dmg"],
+    "icon": ["icons/icon.icns"],
+    "resources": { "resources/node": "node" },
+    "macOS": { "minimumSystemVersion": "14.0" }
+  }
+}

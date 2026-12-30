@@ -4,10 +4,14 @@ import path from "node:path";
 
 import { getDefaultAudioInputFormat } from "./audio-input.js";
 import { normalizeText } from "./text.js";
+import { resolveToolPath, resolveWhisperServer } from "./tool-paths.js";
+import { validateSettings } from "./config-validation.js";
 
-function loadEnvFile(envPath) {
+export function loadEnvironment(baseDir = process.cwd(), environment = process.env) {
+  const envPath = path.join(baseDir, ".env");
+  const values = {};
   if (!fs.existsSync(envPath)) {
-    return;
+    return { ...environment };
   }
 
   const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
@@ -33,10 +37,9 @@ function loadEnvFile(envPath) {
       value = value.slice(1, -1);
     }
 
-    if (!(key in process.env)) {
-      process.env[key] = value;
-    }
+    values[key] = value;
   }
+  return { ...values, ...environment };
 }
 
 function parseArgs(argv) {
@@ -93,23 +96,6 @@ function toInteger(value, fallback) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function resolveCommandOrPath(value, fallback) {
-  const candidate = String(value ?? fallback ?? "").trim();
-  if (!candidate) {
-    return candidate;
-  }
-
-  if (path.isAbsolute(candidate)) {
-    return candidate;
-  }
-
-  if (candidate.includes("/") || candidate.includes("\\")) {
-    return path.resolve(process.cwd(), candidate);
-  }
-
-  return candidate;
-}
-
 function normalizeRule(rule, index, defaultRuleCooldownMs) {
   if (!Array.isArray(rule.triggers) || rule.triggers.length === 0) {
     throw new Error(`A regra na posicao ${index} precisa ter ao menos um trigger.`);
@@ -143,13 +129,13 @@ function normalizeRule(rule, index, defaultRuleCooldownMs) {
   };
 }
 
-export async function loadAppConfig(argv) {
-  loadEnvFile(path.join(process.cwd(), ".env"));
+export async function loadAppConfig(argv = [], { baseDir = process.cwd(), environment = process.env } = {}) {
+  const env = loadEnvironment(baseDir, environment);
 
   const args = parseArgs(argv);
   const rulesPath = path.resolve(
-    process.cwd(),
-    process.env.BOT_RULES_PATH ?? "config/rules.json",
+    baseDir,
+    env.BOT_RULES_PATH ?? "config/rules.json",
   );
 
   if (!fs.existsSync(rulesPath)) {
@@ -160,7 +146,7 @@ export async function loadAppConfig(argv) {
 
   const rawConfig = JSON.parse(await fsp.readFile(rulesPath, "utf8"));
   const defaultRuleCooldownMs = toInteger(
-    process.env.DEFAULT_RULE_COOLDOWN_MS ?? rawConfig.defaultRuleCooldownMs,
+    env.DEFAULT_RULE_COOLDOWN_MS ?? rawConfig.defaultRuleCooldownMs,
     90000,
   );
 
@@ -174,99 +160,114 @@ export async function loadAppConfig(argv) {
     throw new Error("Nenhuma regra valida encontrada em config/rules.json.");
   }
 
-  return {
+  const config = {
     source:
       args.source ??
-      process.env.TRANSCRIPT_SOURCE ??
+      env.TRANSCRIPT_SOURCE ??
       rawConfig.source ??
-      "stdin",
-    dryRun: args.dryRun ?? toBoolean(process.env.DRY_RUN, rawConfig.dryRun ?? true),
-    verbose: args.verbose ?? toBoolean(process.env.VERBOSE, false),
+      "ffmpeg-whispercpp",
+    dryRun: args.dryRun ?? toBoolean(env.DRY_RUN, rawConfig.dryRun ?? true),
+    verbose: args.verbose ?? toBoolean(env.VERBOSE, false),
     globalCooldownMs: toInteger(
-      process.env.GLOBAL_COOLDOWN_MS ?? rawConfig.globalCooldownMs,
+      env.GLOBAL_COOLDOWN_MS ?? rawConfig.globalCooldownMs,
       20000,
     ),
     messageDedupeMs: toInteger(
-      process.env.MESSAGE_DEDUPE_MS ?? rawConfig.messageDedupeMs,
+      env.MESSAGE_DEDUPE_MS ?? rawConfig.messageDedupeMs,
       120000,
     ),
     allowMultipleMatchesPerChunk: toBoolean(
-      process.env.ALLOW_MULTIPLE_MATCHES,
+      env.ALLOW_MULTIPLE_MATCHES,
       rawConfig.allowMultipleMatchesPerChunk ?? false,
     ),
     transcriptHistorySize: toInteger(
-      process.env.TRANSCRIPT_HISTORY_SIZE ?? rawConfig.transcriptHistorySize,
+      env.TRANSCRIPT_HISTORY_SIZE ?? rawConfig.transcriptHistorySize,
       3,
     ),
     rules,
     commands: {
-      prefixes: String(process.env.COMMAND_PREFIXES ?? "")
+      prefixes: String(env.COMMAND_PREFIXES ?? "")
         .split(/[\n,]+/)
         .map((item) => normalizeText(item))
         .filter(Boolean),
     },
     youtube: {
+      clientId: env.GOOGLE_OAUTH_CLIENT_ID,
+      clientSecret: env.GOOGLE_OAUTH_CLIENT_SECRET,
       credentialsPath: path.resolve(
-        process.cwd(),
-        process.env.YOUTUBE_CLIENT_SECRET_PATH ??
+        baseDir,
+        env.YOUTUBE_CLIENT_SECRET_PATH ??
           "credentials/google-oauth-client.json",
       ),
       tokenPath: path.resolve(
-        process.cwd(),
-        process.env.YOUTUBE_TOKEN_PATH ?? "credentials/google-token.json",
+        baseDir,
+        env.YOUTUBE_TOKEN_PATH ?? "credentials/google-token.json",
       ),
-      oauthPort: toInteger(process.env.YOUTUBE_OAUTH_PORT, 8787),
+      oauthPort: toInteger(env.YOUTUBE_OAUTH_PORT, 0),
     },
     audio: {
+      ffmpegPath: resolveToolPath("ffmpeg", env.FFMPEG_PATH, baseDir),
+      apiKey: env.OPENAI_API_KEY,
       inputFormat:
-        process.env.AUDIO_INPUT_FORMAT ??
+        env.AUDIO_INPUT_FORMAT ??
         getDefaultAudioInputFormat(process.platform),
-      deviceName: process.env.AUDIO_DEVICE_NAME ?? "",
-      segmentSeconds: toInteger(process.env.AUDIO_SEGMENT_SECONDS, 6),
-      pollIntervalMs: toInteger(process.env.AUDIO_POLL_INTERVAL_MS, 1200),
-      minChunkAgeMs: toInteger(process.env.AUDIO_MIN_CHUNK_AGE_MS, 1500),
-      skipSilence: toBoolean(process.env.AUDIO_SKIP_SILENCE, true),
+      deviceName: env.AUDIO_DEVICE_NAME ?? "",
+      segmentSeconds: toInteger(env.AUDIO_SEGMENT_SECONDS, 6),
+      pollIntervalMs: toInteger(env.AUDIO_POLL_INTERVAL_MS, 1200),
+      minChunkAgeMs: toInteger(env.AUDIO_MIN_CHUNK_AGE_MS, 1500),
+      skipSilence: toBoolean(env.AUDIO_SKIP_SILENCE, true),
       silenceRmsThreshold: Number.parseFloat(
-        process.env.AUDIO_SILENCE_RMS_THRESHOLD ?? "0.0035",
+        env.AUDIO_SILENCE_RMS_THRESHOLD ?? "0.0035",
       ),
       silencePeakThreshold: Number.parseFloat(
-        process.env.AUDIO_SILENCE_PEAK_THRESHOLD ?? "0.02",
+        env.AUDIO_SILENCE_PEAK_THRESHOLD ?? "0.02",
       ),
-      liveWindowMs: toInteger(process.env.AUDIO_LIVE_WINDOW_MS, 1800),
-      liveStepMs: toInteger(process.env.AUDIO_LIVE_STEP_MS, 700),
-      liveMinAudioMs: toInteger(process.env.AUDIO_LIVE_MIN_AUDIO_MS, 900),
-      liveMaxBufferMs: toInteger(process.env.AUDIO_LIVE_MAX_BUFFER_MS, 5000),
+      liveWindowMs: toInteger(env.AUDIO_LIVE_WINDOW_MS, 1800),
+      liveStepMs: toInteger(env.AUDIO_LIVE_STEP_MS, 700),
+      liveMinAudioMs: toInteger(env.AUDIO_LIVE_MIN_AUDIO_MS, 900),
+      liveMaxBufferMs: toInteger(env.AUDIO_LIVE_MAX_BUFFER_MS, 5000),
       liveDuplicateWindowMs: toInteger(
-        process.env.AUDIO_LIVE_DUPLICATE_WINDOW_MS,
+        env.AUDIO_LIVE_DUPLICATE_WINDOW_MS,
         2500,
       ),
       segmentDir: path.resolve(
-        process.cwd(),
-        process.env.AUDIO_SEGMENT_DIR ?? "runtime/audio-chunks",
+        baseDir,
+        env.AUDIO_SEGMENT_DIR ?? "runtime/audio-chunks",
       ),
       transcriptionModel:
-        process.env.OPENAI_TRANSCRIPTION_MODEL ?? "gpt-4o-mini-transcribe",
+        env.OPENAI_TRANSCRIPTION_MODEL ?? "gpt-4o-mini-transcribe",
       transcriptionLanguage:
-        process.env.OPENAI_TRANSCRIPTION_LANGUAGE ?? "pt",
-      transcriptionPrompt: process.env.OPENAI_TRANSCRIPTION_PROMPT ?? "",
+        env.OPENAI_TRANSCRIPTION_LANGUAGE ?? "pt",
+      transcriptionPrompt: env.OPENAI_TRANSCRIPTION_PROMPT ?? "",
     },
     whisper: {
-      cliPath: resolveCommandOrPath(
-        process.env.WHISPER_CLI_PATH,
-        "whisper-cli",
-      ),
+      engine: env.WHISPER_ENGINE ?? "server",
+      cliPath: resolveToolPath("whisper-cli", env.WHISPER_CLI_PATH, baseDir),
+      serverPath: resolveWhisperServer(env.WHISPER_SERVER_PATH, env.WHISPER_CLI_PATH, baseDir),
       modelPath: path.resolve(
-        process.cwd(),
-        process.env.WHISPER_MODEL_PATH ?? "models/ggml-base.bin",
+        baseDir,
+        env.WHISPER_MODEL_PATH ??
+          "models/ggml-large-v3-turbo-q5_0.bin",
       ),
-      threads: toInteger(process.env.WHISPER_THREADS, 8),
-      language: process.env.WHISPER_LANGUAGE ?? "pt",
-      useGpu: toBoolean(process.env.WHISPER_USE_GPU, false),
-      prompt: process.env.WHISPER_PROMPT ?? "",
+      threads: toInteger(env.WHISPER_THREADS, 8),
+      language: env.WHISPER_LANGUAGE ?? "pt",
+      useGpu: toBoolean(env.WHISPER_USE_GPU, false),
+      prompt: env.WHISPER_PROMPT ?? "",
       outputDir: path.resolve(
-        process.cwd(),
-        process.env.WHISPER_OUTPUT_DIR ?? "runtime/whisper-output",
+        baseDir,
+        env.WHISPER_OUTPUT_DIR ?? "runtime/whisper-output",
       ),
     },
   };
+  validateSettings({ transcriptSource: config.source, whisperEngine: config.whisper.engine,
+    youtubeOauthPort: config.youtube.oauthPort, globalCooldownMs: config.globalCooldownMs,
+    messageDedupeMs: config.messageDedupeMs, transcriptHistorySize: config.transcriptHistorySize,
+    whisperThreads: config.whisper.threads, audioInputFormat: config.audio.inputFormat,
+    audioSegmentSeconds: config.audio.segmentSeconds, audioPollIntervalMs: config.audio.pollIntervalMs,
+    audioMinChunkAgeMs: config.audio.minChunkAgeMs, audioLiveWindowMs: config.audio.liveWindowMs,
+    audioLiveStepMs: config.audio.liveStepMs, audioLiveMinAudioMs: config.audio.liveMinAudioMs,
+    audioLiveMaxBufferMs: config.audio.liveMaxBufferMs, audioLiveDuplicateWindowMs: config.audio.liveDuplicateWindowMs,
+    audioSilenceRmsThreshold: config.audio.silenceRmsThreshold, audioSilencePeakThreshold: config.audio.silencePeakThreshold,
+  }, config.rules);
+  return config;
 }
